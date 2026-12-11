@@ -202,8 +202,21 @@ def build_safe_simulation(
         if questions:
             slides.append({"kind": "quiz", "title": labels["quiz"], "questions": questions})
     if ai_spec:
-        priority = {"intro": 0, "simulator": 1, "step": 2, "choice": 3, "quiz": 4}
-        slides.sort(key=lambda s: priority.get(s.get("kind"), 9))
+        sim = next((s for s in slides if s.get("kind") == "simulator"), None)
+        intro = next((s for s in slides if s.get("kind") == "intro"), None)
+        steps = [s for s in slides if s.get("kind") == "step"]
+        choices_slides = [s for s in slides if s.get("kind") == "choice"]
+        quiz_slides = [s for s in slides if s.get("kind") == "quiz"]
+        if sim:
+            if intro:
+                sim["instructions"] = ((intro.get("body") or "") + " " + (sim.get("instructions") or "")).strip()
+            ordered = [sim] + steps
+            if intro and intro.get("cards"):
+                ordered.append({"kind": "concept", "title": labels["concepts"], "cards": intro["cards"]})
+            ordered += choices_slides + quiz_slides
+            slides = ordered
+        elif intro:
+            slides = [intro] + steps + choices_slides + quiz_slides
     slides_json = json.dumps(slides, ensure_ascii=False).replace("</", "<\\/")
     labels_json = json.dumps(labels, ensure_ascii=False)
     payload = f'<script type="application/json" id="sim-data">{slides_json}</script>\n<script>const SIM_LABELS={labels_json};</script>'

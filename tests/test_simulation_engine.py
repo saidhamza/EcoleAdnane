@@ -33,8 +33,8 @@ class SimulationEngineTests(unittest.TestCase):
         import re
         payload = re.search(r'id="sim-data">(.*?)</script>', html, re.S).group(1)
         kinds = [s["kind"] for s in json.loads(payload)]
-        self.assertEqual(kinds[0], "intro")
-        self.assertEqual(kinds[1], "simulator")
+        self.assertEqual(kinds[0], "simulator")
+        self.assertIn("concept", kinds)
 
     def test_invalid_ai_json_falls_back_to_safe_engine(self):
         with patch("services.ai_engine.call_llm", return_value="ceci n'est pas du JSON"):
