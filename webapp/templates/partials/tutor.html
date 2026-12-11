@@ -1,0 +1,16 @@
+<div class="section-head"><div><span class="eyebrow">Tuteur socratique</span><h2>Demander à Sanad</h2></div></div>
+<div class="chat">
+  {% for m in chat %}
+  <div class="bubble {{ m.role }}">
+    <span class="bubble-role">{{ 'Sanad' if m.role=='assistant' else 'Moi' }}</span>
+    <div>{{ m.content|nl2br|safe }}</div>
+    {% if m.role=='assistant' %}<button class="tts-btn" data-speak="{{ m.content|e }}" type="button">🔊 Écouter</button>{% endif %}
+  </div>
+  {% else %}
+  <div class="empty-card"><p>Posez votre première question : Sanad vous guide sans donner la réponse toute faite.</p></div>
+  {% endfor %}
+</div>
+<form class="chat-form" method="post" action="/courses/{{ course.id }}/tutor">
+  <textarea name="message" rows="2" placeholder="Écris ta question…" required></textarea>
+  <button class="btn btn-primary" type="submit">Envoyer</button>
+</form>

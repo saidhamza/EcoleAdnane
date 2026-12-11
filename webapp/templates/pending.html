@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}En attente{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <div class="auth-card">
+    <div class="auth-brand"><span>⏳</span></div>
+    <h1>Inscription en attente</h1>
+    <p class="auth-lead">Votre compte doit être approuvé par l'administrateur avant d'accéder aux cours.</p>
+    <a class="btn btn-secondary" href="/onboarding">Modifier mon profil</a>
+    <a class="btn btn-ghost" href="/logout">Se déconnecter</a>
+  </div>
+</section>
+{% endblock %}

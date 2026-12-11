@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Mes cours{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div><span class="eyebrow">Bibliothèque</span><h1>Mes cours</h1></div>
+  <a class="btn btn-primary" href="/upload">➕ Ajouter un cours</a>
+</div>
+{% if courses %}
+<div class="course-grid">
+  {% for c in courses %}
+  {% set p = course_progress.get(c.id, {}) %}
+  <a class="course-card" href="/courses/{{ c.id }}">
+    <div class="course-top"><span class="badge">{{ c.subject }}</span><span class="lang">{{ c.language|upper }}</span></div>
+    <h3>{{ c.title }}</h3>
+    <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
+    <div class="progress"><span style="width: {{ p.best or 0 }}%"></span></div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-card"><h3>Aucun cours</h3><p>Ajoutez un PDF pour démarrer.</p><a class="btn btn-primary" href="/upload">Ajouter un cours</a></div>
+{% endif %}
+{% endblock %}

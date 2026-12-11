@@ -1,0 +1,22 @@
+<div class="section-head">
+  <div><span class="eyebrow">Entraînement</span><h2>Quiz du cours</h2></div>
+  <form method="post" action="/courses/{{ course.id }}/quiz/generate"><button class="btn btn-secondary" type="submit">🔄 Nouveau quiz</button></form>
+</div>
+{% if quiz and quiz.questions %}
+<form method="post" action="/courses/{{ course.id }}/quiz/submit" class="quiz-list">
+  {% for q in quiz.questions %}
+  <fieldset class="quiz-card">
+    <legend><span class="quiz-num">{{ loop.index }}</span> {{ q.question }}</legend>
+    {% for opt in q.options %}
+    <label class="quiz-option"><input type="radio" name="q_{{ loop.index0 }}" value="{{ loop.index0 }}" required><span>{{ opt }}</span></label>
+    {% endfor %}
+    {% if q.difficulty %}<small class="muted">Niveau : {{ q.difficulty }}</small>{% endif %}
+  </fieldset>
+  {% endfor %}
+  <button class="btn btn-primary btn-wide" type="submit">Valider mes réponses</button>
+</form>
+{% elif preparing %}
+<div class="empty-card"><div class="spinner"></div><p>Le quiz est en préparation…</p></div>
+{% else %}
+<div class="empty-card"><h3>Pas encore de quiz</h3><p>Utilisez « Nouveau quiz » pour en générer un.</p></div>
+{% endif %}

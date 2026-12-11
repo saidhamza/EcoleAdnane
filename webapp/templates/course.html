@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ course.title }}{% endblock %}
+{% block content %}
+<div class="course-head">
+  <div>
+    <a class="link back" href="/courses">← Mes cours</a>
+    <div class="course-top"><span class="badge">{{ course.subject }}</span><span class="lang">{{ course.language|upper }}</span></div>
+    <h1>{{ course.title }}</h1>
+    <p class="muted">{{ 'Préparation automatique en cours…' if preparing else 'Fiche, carte mentale et quiz prêts.' }}</p>
+  </div>
+  <div class="course-head-actions">
+    <a class="btn btn-ghost" href="/courses/{{ course.id }}/pdf" target="_blank">📄 PDF source</a>
+  </div>
+</div>
+
+<nav class="tabs">
+  <a class="{{ 'active' if tab=='learn' }}" href="/courses/{{ course.id }}?tab=learn">📖 Apprendre</a>
+  <a class="{{ 'active' if tab=='practice' }}" href="/courses/{{ course.id }}?tab=practice">✏️ S'entraîner</a>
+  <a class="{{ 'active' if tab=='create' }}" href="/courses/{{ course.id }}?tab=create">🎨 Créer</a>
+  <a class="{{ 'active' if tab=='tutor' }}" href="/courses/{{ course.id }}?tab=tutor">🤖 Sanad</a>
+  <a class="{{ 'active' if tab=='document' }}" href="/courses/{{ course.id }}?tab=document">📄 Document</a>
+</nav>
+
+{% if preparing %}
+<div class="preparing-card">
+  <div class="spinner"></div>
+  <div><strong>Préparation du cours…</strong><p>Fiche, carte mentale et quiz sont générés automatiquement. La page se actualisera.</p></div>
+</div>
+{% elif prep_error %}
+<div class="alert error">Préparation partielle : {{ prep_error }}</div>
+<form method="post" action="/courses/{{ course.id }}/refresh"><button class="btn btn-secondary" type="submit">Relancer la préparation</button></form>
+{% endif %}
+
+<div class="tab-panel">
+  {% include 'partials/' ~ tab ~ '.html' %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/markmap-autoloader@0.18"></script>
+{% if preparing %}<script>setTimeout(function(){ location.reload(); }, 7000);</script>{% endif %}
+{% endblock %}

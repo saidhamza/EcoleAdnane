@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <div class="auth-card">
+    <div class="auth-brand"><span>⚠️</span></div>
+    <h1>{{ title }}</h1>
+    <p class="auth-lead">{{ detail }}</p>
+    <a class="btn btn-primary" href="/">Retour à l'accueil</a>
+  </div>
+</section>
+{% endblock %}

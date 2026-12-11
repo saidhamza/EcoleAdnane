@@ -4,7 +4,7 @@ Ce fichier décrit les règles, l'architecture et les pièges de ce dépôt. Il 
 
 ## 1. Mission du projet
 
-Application web **100 % Python / Streamlit** de révision scolaire pour la **3e Année de Collège marocaine (3AC)** :
+Application web **Python / FastAPI + Jinja** de révision scolaire pour la **3e Année de Collège marocaine (3AC)** :
 
 - multi-utilisateurs (Google OAuth, premier compte connecté = administrateur, les suivants = élèves) ;
 - ingestion de PDF, déduplication SHA-256, détection FR / AR / EN et classification de la matière ;
@@ -20,11 +20,12 @@ Le public principal est un collégien de 14 ans, mais l'application gère plusie
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run app.py
+uvicorn webapp.main:app --reload --port 8502
 ```
 
-- `app.py` : point d'entrée local principal (http://localhost:8501).
-- `streamlit_app.py` : bootstrap utilisé sur Streamlit Community Cloud ; il purge les modules `models.*` / `services.*` puis exécute `app.py`.
+- `webapp/` : application de production (FastAPI, Jinja2, HTML/CSS/JS, port 8502).
+- `app.py` : ancienne application Streamlit conservée pour rollback uniquement.
+- `streamlit_app.py` : ancien bootstrap Cloud (legacy).
 - Configuration Streamlit : `.streamlit/config.toml` (thème clair, port 8501, CORS/XSRF, static serving).
 
 Vérifications utiles :
@@ -44,8 +45,8 @@ Le dépôt ne configure **aucun linter ni typechecker** (pas de `pyproject.toml`
 ## 3. Carte du code
 
 ```
-app.py                  # Application Streamlit monolithique (~6 400 lignes)
-streamlit_app.py        # Bootstrap Cloud qui recharge les modules locaux
+webapp/                 # FastAPI : routes, templates, assets (production)
+app.py                  # Ancienne application Streamlit (legacy, rollback)
 models/database.py      # Toute la persistance SQLite, schéma, migrations, badges, sessions
 services/
   ai_engine.py          # Couche LLM unifiée (Gemini/OpenRouter/OpenAI), prompts 3AC, quiz, mindmap, simulation
@@ -192,6 +193,7 @@ Variables d'environnement importantes :
 - `tests/test_core.py` couvre : langues/classification, rôles et isolation, sauvegardes, OAuth, sessions, TTS, suppression de cours, mastery, trophées, migrations, Drive, redirection Cloud.
 - `tests/test_secret_protection.py` couvre : chiffrement au repos, migration des secrets en clair, absence de secrets dans les exports, absence de clé dans le HTML du micro, rédaction des logs.
 - `tests/test_approval.py` couvre : admin approuvé, nouvel élève en attente, validation/révocation, conservation des cours et migration des comptes existants.
+- `tests/test_webapp.py` couvre l'authentification, l'onboarding, les cours, quiz, tuteur et admin de l'application FastAPI.
 - `tests/test_course_prep.py` couvre la préparation automatique (fiche, carte mentale, quiz) et la tolérance aux échecs partiels.
 - Mocker les appels réseau (`requests`, `urllib`, SDK Gemini/OpenAI) ; les tests ne doivent pas consommer de clé API réelle.
 - Ajouter ou adapter un test pour chaque correction de logique métier, en particulier : isolation par utilisateur, migrations, restauration, prompts/langue.

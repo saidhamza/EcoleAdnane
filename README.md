@@ -1,6 +1,6 @@
 # 🎓 Ecole Adnane — Révision & Préparation au Brevet 3AC (Maroc)
 
-Application web 100% Python propulsée par **Streamlit**, **SQLite** et **OpenRouter**, spécialement conçue pour un collégien de 14 ans préparant ses examens normalisés (local et régional) de **3ème Année de Collège au Maroc (3AC)**.
+Application web directe propulsée par **FastAPI**, **Jinja/HTML/CSS**, **SQLite** et **OpenRouter**, spécialement conçue pour un collégien de 14 ans préparant ses examens normalisés (local et régional) de **3ème Année de Collège au Maroc (3AC)**.
 
 ---
 

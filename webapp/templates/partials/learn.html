@@ -1,0 +1,29 @@
+{% if course.summary_markdown %}
+<article class="prose {{ 'rtl' if course.language == 'ar' }}" dir="{{ 'rtl' if course.language == 'ar' else 'ltr' }}">
+  {{ course.summary_markdown|md|safe }}
+</article>
+{% else %}
+<div class="empty-card"><h3>Fiche en préparation</h3><p>La fiche sera disponible dès que la préparation automatique sera terminée.</p></div>
+{% endif %}
+
+<h2 class="section-title">🧠 Carte mentale</h2>
+{% if mindmap %}
+<div class="markmap"><script type="text/template">{{ mindmap }}</script></div>
+{% else %}
+<div class="empty-card"><p>La carte mentale est en préparation.</p></div>
+{% endif %}
+
+<h2 class="section-title">🎯 Mes notions</h2>
+{% if mastery %}
+<div class="mastery-grid">
+  {% for item in mastery %}
+  <div class="mastery-card {{ item.status }}">
+    <div><strong>{{ item.concept_title }}</strong><span class="badge small">{{ item.status }}</span></div>
+    <div class="progress"><span style="width: {{ item.success_rate or 0 }}%"></span></div>
+    <small>{{ item.attempts_count or 0 }} entraînement(s) · {{ item.success_rate or 0 }}%</small>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Les notions apparaîtront après vos premiers quiz.</p>
+{% endif %}

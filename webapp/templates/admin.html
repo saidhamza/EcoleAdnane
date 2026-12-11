@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Administration{% endblock %}
+{% block content %}
+<span class="eyebrow">Administration</span>
+<h1>Utilisateurs</h1>
+<div class="stat-grid">
+  <div class="stat-card"><span>👥</span><strong>{{ kpis.total_users or users|length }}</strong><small>Utilisateurs</small></div>
+  <div class="stat-card"><span>🟢</span><strong>{{ kpis.active_students or 0 }}</strong><small>Élèves actifs</small></div>
+  <div class="stat-card"><span>🟠</span><strong>{{ kpis.pending_students or 0 }}</strong><small>En attente</small></div>
+  <div class="stat-card"><span>🔴</span><strong>{{ kpis.blocked_students or 0 }}</strong><small>Suspendus</small></div>
+</div>
+<div class="card table-card">
+<table class="table">
+  <thead><tr><th>Élève</th><th>Rôle</th><th>Statut</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr>
+    <td><strong>{{ u.name }}</strong><small>{{ u.email }}</small></td>
+    <td>{{ 'Admin' if u.role=='admin' else 'Élève' }}</td>
+    <td>
+      {% if not u.is_approved %}<span class="status pending">En attente</span>
+      {% elif u.is_blocked %}<span class="status blocked">Suspendu</span>
+      {% else %}<span class="status active">Actif</span>{% endif %}
+    </td>
+    <td class="actions">
+      {% if not u.is_approved and u.role!='admin' %}<form method="post" action="/admin/users/{{ u.id }}/approve"><button class="btn btn-small btn-primary">Approuver</button></form>{% endif %}
+      {% if u.role!='admin' %}
+        {% if u.is_blocked %}<form method="post" action="/admin/users/{{ u.id }}/unblock"><button class="btn btn-small">Réactiver</button></form>
+        {% else %}<form method="post" action="/admin/users/{{ u.id }}/block"><button class="btn btn-small btn-ghost">Suspendre</button></form>{% endif %}
+        {% if u.id != user.id %}<form method="post" action="/admin/users/{{ u.id }}/delete" onsubmit="return confirm('Supprimer définitivement ce compte et ses cours ?')"><button class="btn btn-small btn-danger">Supprimer</button></form>{% endif %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

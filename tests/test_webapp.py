@@ -1,0 +1,284 @@
+"""Tests de l'application FastAPI directe (remplacement de Streamlit)."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+# La base et l'environnement doivent être prêts avant l'import de l'application.
+_TMP = tempfile.TemporaryDirectory()
+os.environ["DATABASE_PATH"] = str(Path(_TMP.name) / "webapp_test.db")
+os.environ["IS_DEDICATED_SERVER"] = "true"
+os.environ.pop("OPENROUTER_API_KEY", None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from models.database import (  # noqa: E402
+    complete_user_onboarding,
+    create_or_get_google_user,
+    create_user_session,
+    get_chat_history,
+    get_latest_quiz,
+    get_quiz_stats,
+    get_user_by_id,
+    get_user_from_session_token,
+    save_course,
+    save_quiz,
+    set_user_approved_status,
+)
+from webapp.main import app  # noqa: E402
+
+_BOOTSTRAP_ADMIN = create_or_get_google_user("web_bootstrap@ecole.test", "Admin Bootstrap")
+_BOOTSTRAP_TOKEN = create_user_session(_BOOTSTRAP_ADMIN["id"])
+
+
+def _client(token: str | None = None) -> TestClient:
+    client = TestClient(app, follow_redirects=False)
+    if token:
+        client.cookies.set("ea_session", token)
+    return client
+
+
+class WebAppTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.admin = _BOOTSTRAP_ADMIN
+        cls.admin_token = _BOOTSTRAP_TOKEN
+
+    def _student(self, email: str, approved: bool = True, onboarded: bool = True):
+        student = create_or_get_google_user(email, "Élève Web")
+        if onboarded:
+            complete_user_onboarding(student["id"], "Élève Web", 13, "3AC")
+        if approved:
+            set_user_approved_status(student["id"], True, requesting_admin_id=self.admin["id"])
+        student = get_user_by_id(student["id"])
+        return student, create_user_session(student["id"])
+
+    def test_login_and_anonymous_redirect(self):
+        anonymous = _client()
+        response = anonymous.get("/")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/login")
+        login = anonymous.get("/login")
+        self.assertEqual(login.status_code, 200)
+        self.assertIn("Ecole Adnane", login.text)
+
+    def test_admin_dashboard_and_static_css(self):
+        client = _client(self.admin_token)
+        response = client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Bonjour, Admin Bootstrap", response.text)
+        css = client.get("/assets/app.css")
+        self.assertEqual(css.status_code, 200)
+        self.assertIn("--primary", css.text)
+
+    def test_pending_student_is_gated(self):
+        student = create_or_get_google_user("web_pending@ecole.test", "Élève Attente")
+        complete_user_onboarding(student["id"], "Élève Attente", 14, "3AC")
+        token = create_user_session(student["id"])
+        response = _client(token).get("/")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/pending")
+        pending = _client(token).get("/pending")
+        self.assertEqual(pending.status_code, 200)
+        self.assertIn("Inscription en attente", pending.text)
+
+    def test_onboarding_flow(self):
+        student = create_or_get_google_user("web_onboard@ecole.test", "Élève Nouveau")
+        token = create_user_session(student["id"])
+        client = _client(token)
+        response = client.get("/")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/onboarding")
+        posted = client.post(
+            "/onboarding",
+            data={"name": "Adnane Test", "age": "13", "level": "2AC"},
+        )
+        self.assertEqual(posted.status_code, 303)
+        refreshed = get_user_by_id(student["id"])
+        self.assertEqual(refreshed["name"], "Adnane Test")
+        self.assertEqual(refreshed["age"], 13)
+        self.assertEqual(refreshed["level"], "2AC")
+        self.assertEqual(refreshed["onboarding_completed"], 1)
+
+    def test_courses_and_course_workspace(self):
+        student, token = self._student("web_course@ecole.test")
+        cid = save_course(
+            title="Pythagore",
+            subject="Mathématiques",
+            language="fr",
+            file_path="/tmp/webapp_pythagore.pdf",
+            file_hash="webapp_hash_1",
+            file_name="pythagore.pdf",
+            raw_text="Le théorème de Pythagore...",
+            user_id=student["id"],
+        )
+        client = _client(token)
+        courses = client.get("/courses")
+        self.assertEqual(courses.status_code, 200)
+        self.assertIn("Pythagore", courses.text)
+        workspace = client.get(f"/courses/{cid}")
+        self.assertEqual(workspace.status_code, 200)
+        self.assertIn("Apprendre", workspace.text)
+        self.assertIn("S'entraîner", workspace.text)
+        self.assertIn("Document", workspace.text)
+
+    def test_quiz_submission_is_saved(self):
+        student, token = self._student("web_quiz@ecole.test")
+        cid = save_course(
+            title="Quiz test",
+            subject="Sciences",
+            language="fr",
+            file_path="/tmp/webapp_quiz.pdf",
+            file_hash="webapp_hash_quiz",
+            file_name="quiz.pdf",
+            raw_text="Contenu du quiz.",
+            user_id=student["id"],
+        )
+        questions = [
+            {"question": "Question 1 ?", "options": ["A", "B"], "answer_index": 1},
+            {"question": "Question 2 ?", "options": ["A", "B"], "answer_index": 0},
+        ]
+        save_quiz(cid, questions, user_id=student["id"])
+        response = _client(token).post(f"/courses/{cid}/quiz/submit", data={"q_0": "1", "q_1": "1"})
+        self.assertEqual(response.status_code, 303)
+        stats = get_quiz_stats(user_id=student["id"])
+        self.assertEqual(stats["total_attempts"], 1)
+        quiz = get_latest_quiz(cid, user_id=student["id"])
+        self.assertIsNotNone(quiz)
+
+    def test_tutor_message_persists(self):
+        from unittest.mock import patch
+
+        student, token = self._student("web_tutor@ecole.test")
+        cid = save_course(
+            title="Tuteur test",
+            subject="Français",
+            language="fr",
+            file_path="/tmp/webapp_tutor.pdf",
+            file_hash="webapp_hash_tutor",
+            file_name="tutor.pdf",
+            raw_text="Texte du cours.",
+            user_id=student["id"],
+        )
+        with patch("webapp.main.get_openrouter_api_key", return_value="sk-or-test"), \
+             patch("webapp.main.socratic_tutor_response", return_value="Indice : observe la figure."):
+            response = _client(token).post(f"/courses/{cid}/tutor", data={"message": "Comment faire ?"})
+        self.assertEqual(response.status_code, 303)
+        history = get_chat_history(cid, user_id=student["id"])
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["content"], "Comment faire ?")
+        self.assertIn("Indice", history[1]["content"])
+
+    def test_admin_can_approve_student(self):
+        student = create_or_get_google_user("web_approve@ecole.test", "Élève À Approuver")
+        complete_user_onboarding(student["id"], "Élève À Approuver", 14, "3AC")
+        response = _client(self.admin_token).post(f"/admin/users/{student['id']}/approve")
+        self.assertEqual(response.status_code, 303)
+        approved = get_user_by_id(student["id"])
+        self.assertEqual(approved["is_approved"], 1)
+
+    def test_upload_creates_course_and_redirects(self):
+        from unittest.mock import patch
+
+        student, token = self._student("web_upload@ecole.test")
+        fake_result = {"status": "success", "course_id": 999, "title": "Upload", "subject": "Maths", "language": "fr"}
+        with patch("webapp.main.ingest_pdf_bytes", return_value=fake_result):
+            response = _client(token).post(
+                "/upload",
+                files=[("files", ("cours.pdf", b"%PDF-1.4 test", "application/pdf"))],
+            )
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("/courses/999", response.headers["location"])
+
+    def test_document_pdf_requires_ownership(self):
+        student, token = self._student("web_owner@ecole.test")
+        other, other_token = self._student("web_other@ecole.test")
+        cid = save_course(
+            title="Privé",
+            subject="Maths",
+            language="fr",
+            file_path="/tmp/does_not_exist.pdf",
+            file_hash="webapp_hash_private",
+            file_name="private.pdf",
+            raw_text="Privé",
+            user_id=student["id"],
+        )
+        response = _client(other_token).get(f"/courses/{cid}/pdf")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/courses")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class WebAppExtendedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.admin = _BOOTSTRAP_ADMIN
+        cls.admin_token = _BOOTSTRAP_TOKEN
+        cls.student = create_or_get_google_user("web_student_ext@ecole.test", "Élève Ext")
+        complete_user_onboarding(cls.student["id"], "Élève Ext", 12, "1AC")
+        set_user_approved_status(cls.student["id"], True, requesting_admin_id=cls.admin["id"])
+        cls.student = get_user_by_id(cls.student["id"])
+        cls.student_token = create_user_session(cls.student["id"])
+        cls.course_id = save_course(
+            title="Cours extensions",
+            subject="Histoire-Géographie",
+            language="fr",
+            file_path="/tmp/webapp_ext.pdf",
+            file_hash="webapp_hash_ext",
+            file_name="ext.pdf",
+            raw_text="Contenu d'histoire.",
+            user_id=cls.student["id"],
+        )
+
+    def test_admin_page_renders(self):
+        response = _client(self.admin_token).get("/admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Utilisateurs", response.text)
+        self.assertIn("Élève Ext", response.text)
+
+    def test_settings_page_and_save(self):
+        client = _client(self.student_token)
+        page = client.get("/settings")
+        self.assertEqual(page.status_code, 200)
+        posted = client.post("/settings", data={"name": "Nouveau Nom", "age": "13", "level": "2AC"})
+        self.assertEqual(posted.status_code, 303)
+        user = get_user_by_id(self.student["id"])
+        self.assertEqual(user["name"], "Nouveau Nom")
+        self.assertEqual(user["age"], 13)
+        self.assertEqual(user["level"], "2AC")
+
+    def test_create_actions_are_queued(self):
+        from unittest.mock import patch
+
+        client = _client(self.student_token)
+        with patch("webapp.main.get_openrouter_api_key", return_value="sk-or-test"), \
+             patch("webapp.main.generate_complete_explanatory_guide", return_value=("p", "h")):
+            response = client.post(f"/courses/{self.course_id}/create/guide")
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("tab=create", response.headers["location"])
+
+    def test_quiz_generation_queues_and_saves(self):
+        from unittest.mock import patch
+
+        questions = [{"question": "Q ?", "options": ["A", "B"], "answer_index": 0}]
+        with patch("webapp.main.get_openrouter_api_key", return_value="sk-or-test"), \
+             patch("webapp.main.generate_quiz", return_value=questions):
+            response = _client(self.student_token).post(f"/courses/{self.course_id}/quiz/generate")
+        self.assertEqual(response.status_code, 303)
+        self.assertIsNotNone(get_latest_quiz(self.course_id, user_id=self.student["id"]))
+
+    def test_logout_invalidates_session(self):
+        student, token = (lambda u: (u, create_user_session(u["id"])))(self.student)
+        client = _client(token)
+        response = client.get("/logout")
+        self.assertEqual(response.status_code, 303)
+        self.assertIsNone(get_user_from_session_token(token))
+
+    def test_unknown_page_returns_404(self):
+        response = _client(self.student_token).get("/page-inconnue")
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("Page introuvable", response.text)

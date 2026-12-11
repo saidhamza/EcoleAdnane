@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Réglages{% endblock %}
+{% block content %}
+<section class="narrow">
+  <span class="eyebrow">Mon compte</span>
+  <h1>Réglages</h1>
+  <form class="card form-card" method="post" action="/settings">
+    <h2>Profil</h2>
+    <label>Nom d'affichage<input name="name" value="{{ user.name }}" required></label>
+    <div class="form-row">
+      <label>Âge<input type="number" name="age" value="{{ user.age or 14 }}" min="5" max="100" required></label>
+      <label>Niveau
+        <select name="level">{% for lvl in levels %}<option value="{{ lvl }}" {{ 'selected' if lvl == user.level }}>{{ lvl }}</option>{% endfor %}</select>
+      </label>
+    </div>
+    <button class="btn btn-primary" type="submit">Enregistrer</button>
+  </form>
+  <div class="card">
+    <h2>Service IA</h2>
+    <p class="muted">Le service est fourni par l'établissement. Aucune clé personnelle n'est demandée.</p>
+    <p class="muted">Modèle : <code>{{ model }}</code></p>
+  </div>
+  <div class="card">
+    <h2>Déconnexion</h2>
+    <a class="btn btn-ghost" href="/logout">Se déconnecter</a>
+  </div>
+</section>
+{% endblock %}

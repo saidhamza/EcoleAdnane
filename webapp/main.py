@@ -1,0 +1,742 @@
+"""Ecole Adnane — application web directe, sans Streamlit."""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
+
+import requests
+from fastapi import BackgroundTasks, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from markdown import markdown
+
+from models.database import (
+    MOROCCAN_SCHOOL_LEVELS,
+    add_chat_message,
+    complete_user_onboarding,
+    create_or_get_google_user,
+    create_user_session,
+    delete_user_account,
+    delete_user_session,
+    get_chat_history,
+    get_course_animation,
+    get_course_by_id,
+    get_course_explanatory_guide_pdf,
+    get_course_mindmap,
+    get_course_story_pdf,
+    get_global_admin_kpis,
+    get_latest_quiz,
+    get_pedagogical_cycle,
+    get_quiz_stats,
+    get_student_concept_mastery,
+    get_student_ranks,
+    get_student_study_overview,
+    get_student_trophies_by_course,
+    get_user_badges,
+    get_user_by_id,
+    get_user_from_session_token,
+    init_db,
+    list_courses,
+    list_users,
+    resolve_course_file_path,
+    save_quiz,
+    save_quiz_attempt,
+    set_user_approved_status,
+    set_user_blocked_status,
+    update_user_age,
+    update_user_level,
+    update_user_name,
+)
+from services.ai_engine import (
+    generate_course_animation_simulation,
+    generate_quiz,
+    socratic_tutor_response,
+)
+from services.config_manager import get_openrouter_api_key, get_openrouter_model
+from services.course_prep import prepare_course_core
+from services.downloader import ingest_pdf_bytes
+from services.explanatory_guide_engine import generate_complete_explanatory_guide
+from services.story_engine import generate_complete_story_and_pdf
+from services.voice_manager import clean_text_for_speech
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = BASE_DIR / "static"
+WEB_STATIC_DIR = Path(__file__).resolve().parent / "static"
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or "https://ecole.code-xpert.net").rstrip("/")
+SESSION_COOKIE = "ea_session"
+OAUTH_STATE_COOKIE = "ea_oauth_state"
+
+app = FastAPI(title="Ecole Adnane", docs_url=None, redoc_url=None)
+app.mount("/assets", StaticFiles(directory=str(WEB_STATIC_DIR)), name="assets")
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.filters["md"] = lambda value: markdown(value or "", extensions=["extra", "sane_lists", "nl2br"])
+templates.env.filters["nl2br"] = lambda value: (value or "").replace("\n", "<br>")
+
+PREPARING: set[tuple[int, Optional[int]]] = set()
+PREP_ATTEMPTED: set[tuple[int, Optional[int]]] = set()
+TASK_ERRORS: Dict[str, str] = {}
+
+init_db()
+
+
+# ---------------------------------------------------------------------------
+# OAuth / sessions
+# ---------------------------------------------------------------------------
+
+def _oauth_config() -> Dict[str, str]:
+    client_id = (os.getenv("GOOGLE_CLIENT_ID") or "").strip()
+    client_secret = (os.getenv("GOOGLE_CLIENT_SECRET") or "").strip()
+    redirect_uri = (os.getenv("GOOGLE_REDIRECT_URI") or PUBLIC_BASE_URL).strip()
+    for path in (BASE_DIR / "storage" / "credentials.json", BASE_DIR / "credentials.json"):
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            info = data.get("web") or data.get("installed") or {}
+            client_id = client_id or info.get("client_id", "")
+            client_secret = client_secret or info.get("client_secret", "")
+            if not os.getenv("GOOGLE_REDIRECT_URI"):
+                uris = info.get("redirect_uris") or []
+                https = [u for u in uris if str(u).startswith("https://")]
+                if https:
+                    redirect_uri = https[0]
+                elif uris:
+                    redirect_uri = uris[0]
+        except Exception:
+            pass
+        break
+    return {"client_id": client_id, "client_secret": client_secret, "redirect_uri": redirect_uri.rstrip("/") or PUBLIC_BASE_URL}
+
+
+def _auth_url(state: str) -> str:
+    cfg = _oauth_config()
+    if not cfg["client_id"]:
+        return ""
+    params = {
+        "client_id": cfg["client_id"],
+        "redirect_uri": cfg["redirect_uri"],
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+        "state": state,
+    }
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)
+
+
+def _exchange_code(code: str) -> Dict[str, Any]:
+    cfg = _oauth_config()
+    if not cfg["client_id"] or not cfg["client_secret"]:
+        raise RuntimeError("Google OAuth n'est pas configuré.")
+    resp = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "code": code,
+            "client_id": cfg["client_id"],
+            "client_secret": cfg["client_secret"],
+            "redirect_uri": cfg["redirect_uri"],
+            "grant_type": "authorization_code",
+        },
+        timeout=20,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError("Échange OAuth refusé par Google.")
+    token = resp.json()
+    profile_resp = requests.get(
+        "https://www.googleapis.com/oauth2/v2/userinfo",
+        headers={"Authorization": f"Bearer {token.get('access_token', '')}"},
+        timeout=20,
+    )
+    if profile_resp.status_code != 200:
+        raise RuntimeError("Profil Google indisponible.")
+    return profile_resp.json()
+
+
+def _current_user(request: Request) -> Optional[Dict[str, Any]]:
+    token = request.cookies.get(SESSION_COOKIE)
+    return get_user_from_session_token(token)
+
+
+def _cookie_secure() -> bool:
+    return PUBLIC_BASE_URL.startswith("https://")
+
+
+def _set_session_cookie(response: RedirectResponse, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=60 * 60 * 24 * 30,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+
+
+def _flash_redirect(url: str, message: str = "", error: str = "") -> RedirectResponse:
+    sep = "&" if "?" in url else "?"
+    query = urlencode({"msg": message, "err": error})
+    return RedirectResponse(f"{url}{sep}{query}", status_code=303)
+
+
+def _gate(request: Request, admin_required: bool = False):
+    user = _current_user(request)
+    if not user:
+        return None, RedirectResponse("/login", status_code=303)
+    if if_blocked(user):
+        return None, RedirectResponse("/blocked", status_code=303)
+    if not int(user.get("onboarding_completed", 1)):
+        return None, RedirectResponse("/onboarding", status_code=303)
+    if not int(user.get("is_approved", 1)):
+        return None, RedirectResponse("/pending", status_code=303)
+    if admin_required and user.get("role") != "admin":
+        return None, RedirectResponse("/", status_code=303)
+    return user, None
+
+
+def if_blocked(user: Dict[str, Any]) -> bool:
+    return int(user.get("is_blocked", 0) or 0) == 1
+
+
+def _context(request: Request, user: Optional[Dict[str, Any]], **kwargs) -> Dict[str, Any]:
+    return {
+        "request": request,
+        "user": user,
+        "msg": request.query_params.get("msg", ""),
+        "err": request.query_params.get("err", ""),
+        "ai_ready": bool(get_openrouter_api_key()),
+        **kwargs,
+    }
+
+
+def _render(request: Request, name: str, user: Optional[Dict[str, Any]], status_code: int = 200, **kwargs):
+    return templates.TemplateResponse(request=request, name=name, context=_context(request, user, **kwargs), status_code=status_code)
+
+
+# ---------------------------------------------------------------------------
+# Authentication pages
+# ---------------------------------------------------------------------------
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    user = _current_user(request)
+    if user:
+        if not int(user.get("onboarding_completed", 1)):
+            return RedirectResponse("/onboarding", status_code=303)
+        if not int(user.get("is_approved", 1)):
+            return RedirectResponse("/pending", status_code=303)
+        return RedirectResponse("/", status_code=303)
+    state = secrets.token_urlsafe(24)
+    response = _render(request, "login.html", None, auth_url=_auth_url(state), oauth_ready=bool(_oauth_config()["client_id"]))
+    response.set_cookie(OAUTH_STATE_COOKIE, state, max_age=600, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
+    return response
+
+
+@app.get("/auth/google")
+def auth_google(request: Request):
+    state = secrets.token_urlsafe(24)
+    url = _auth_url(state)
+    if not url:
+        return _flash_redirect("/login", error="Google OAuth n'est pas configuré.")
+    response = RedirectResponse(url, status_code=303)
+    response.set_cookie(OAUTH_STATE_COOKIE, state, max_age=600, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
+    return response
+
+
+@app.get("/", response_class=HTMLResponse)
+def root(request: Request):
+    if "code" in request.query_params:
+        return oauth_callback(request, code=request.query_params.get("code", ""), state=request.query_params.get("state", ""))
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    return dashboard_page(request, user)
+
+
+def oauth_callback(request: Request, code: str, state: str):
+    expected_state = request.cookies.get(OAUTH_STATE_COOKIE)
+    if not expected_state or not secrets.compare_digest(expected_state, state or ""):
+        return _render(request, "error.html", None, status_code=400, title="Connexion refusée", detail="État OAuth invalide. Réessayez.")
+    try:
+        profile = _exchange_code(code)
+        user = create_or_get_google_user(
+            email=profile.get("email", ""),
+            name=profile.get("name") or profile.get("email", "").split("@")[0],
+            avatar_url=profile.get("picture"),
+        )
+        token = create_user_session(user["id"])
+        target = "/onboarding" if not int(user.get("onboarding_completed", 1)) else ("/pending" if not int(user.get("is_approved", 1)) else "/")
+        response = RedirectResponse(target, status_code=303)
+        _set_session_cookie(response, token)
+        response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
+        return response
+    except PermissionError as e:
+        return _render(request, "error.html", None, status_code=403, title="Compte suspendu", detail=str(e))
+    except Exception as e:
+        return _render(request, "error.html", None, status_code=400, title="Connexion impossible", detail=str(e))
+
+
+@app.get("/logout")
+def logout(request: Request):
+    delete_user_session(request.cookies.get(SESSION_COOKIE))
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.get("/blocked", response_class=HTMLResponse)
+def blocked_page(request: Request):
+    user = _current_user(request)
+    return _render(request, "blocked.html", user)
+
+
+@app.get("/pending", response_class=HTMLResponse)
+def pending_page(request: Request):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    if int(user.get("is_approved", 1)):
+        return RedirectResponse("/", status_code=303)
+    return _render(request, "pending.html", user)
+
+
+@app.get("/onboarding", response_class=HTMLResponse)
+def onboarding_page(request: Request):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    if int(user.get("onboarding_completed", 1)):
+        return RedirectResponse("/", status_code=303)
+    return _render(request, "onboarding.html", user, levels=MOROCCAN_SCHOOL_LEVELS)
+
+
+@app.post("/onboarding")
+def onboarding_submit(
+    request: Request,
+    name: str = Form(...),
+    age: int = Form(...),
+    level: str = Form(...),
+):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    ok, message, updated = complete_user_onboarding(user["id"], name, age, level)
+    if not ok:
+        return _flash_redirect("/onboarding", error=message)
+    return _flash_redirect("/", message="Profil enregistré. Bienvenue !")
+
+
+# ---------------------------------------------------------------------------
+# Student pages
+# ---------------------------------------------------------------------------
+
+def dashboard_page(request: Request, user: Dict[str, Any]):
+    courses = list_courses(user_id=user["id"])
+    study = get_student_study_overview(user["id"])
+    stats = get_quiz_stats(user_id=user["id"])
+    trophies = get_student_trophies_by_course(user["id"])
+    rank = get_student_ranks([user["id"]]).get(user["id"], {"emoji": "🌱", "label": "Apprenti"})
+    cycle = get_pedagogical_cycle(user.get("age"), level=user.get("level"))
+    course_progress = study.get("courses", {})
+    continue_course = courses[0] if courses else None
+    for c in courses:
+        if study.get("last_course_id") == c["id"]:
+            continue_course = c
+            break
+    return _render(
+        request,
+        "dashboard.html",
+        user,
+        courses=courses,
+        continue_course=continue_course,
+        course_progress=course_progress,
+        study=study,
+        stats=stats,
+        trophies=trophies,
+        rank=rank,
+        cycle=cycle,
+        page="home",
+    )
+
+
+@app.get("/courses", response_class=HTMLResponse)
+def courses_page(request: Request):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    courses = list_courses(user_id=user["id"])
+    study = get_student_study_overview(user["id"])
+    return _render(request, "courses.html", user, courses=courses, course_progress=study.get("courses", {}), page="courses")
+
+
+@app.get("/courses/{course_id}", response_class=HTMLResponse)
+def course_page(request: Request, course_id: int, background: BackgroundTasks):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return _render(request, "error.html", user, status_code=404, title="Cours introuvable", detail="Ce cours n'existe pas ou ne vous appartient pas.")
+    tab = request.query_params.get("tab", "learn")
+    if tab not in {"learn", "practice", "create", "tutor", "document"}:
+        tab = "learn"
+    mindmap = get_course_mindmap(course_id)
+    quiz = get_latest_quiz(course_id, user_id=user["id"])
+    needs_core = bool(get_openrouter_api_key()) and (not (course.get("summary_markdown") or "").strip() or not mindmap or not quiz) and bool((course.get("raw_text") or "").strip())
+    prep_key = (course_id, user["id"])
+    if needs_core and prep_key not in PREPARING and prep_key not in PREP_ATTEMPTED:
+        PREPARING.add(prep_key)
+        PREP_ATTEMPTED.add(prep_key)
+        background.add_task(_run_prep, course_id, user["id"])
+    preparing = prep_key in PREPARING
+    prep_error = TASK_ERRORS.get(f"prep:{course_id}", "") if (needs_core and prep_key not in PREPARING) else ""
+    context = dict(
+        course=course,
+        tab=tab,
+        mindmap=mindmap,
+        quiz=quiz,
+        mastery=get_student_concept_mastery(user["id"], course_id),
+        chat=get_chat_history(course_id, limit=30, user_id=user["id"]),
+        guide_pdf=get_course_explanatory_guide_pdf(course_id),
+        story_pdf=get_course_story_pdf(course_id),
+        animation=get_course_animation(course_id),
+        preparing=preparing,
+        prep_error=prep_error,
+        page="courses",
+    )
+    return _render(request, "course.html", user, **context)
+
+
+def _run_prep(course_id: int, user_id: Optional[int]) -> None:
+    key = (course_id, user_id)
+    try:
+        prepare_course_core(course_id, user_id)
+    except Exception as e:
+        TASK_ERRORS[f"prep:{course_id}"] = str(e)
+    finally:
+        PREPARING.discard(key)
+
+
+@app.post("/courses/{course_id}/refresh")
+def refresh_course(course_id: int, request: Request, background: BackgroundTasks):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    if not get_openrouter_api_key():
+        return _flash_redirect(f"/courses/{course_id}", error="Le service IA n'est pas configuré.")
+    key = (course_id, user["id"])
+    if key not in PREPARING:
+        PREPARING.add(key)
+        PREP_ATTEMPTED.add(key)
+        background.add_task(_run_prep, course_id, user["id"])
+    return _flash_redirect(f"/courses/{course_id}?tab=learn", message="Préparation relancée.")
+
+
+@app.post("/courses/{course_id}/quiz/generate")
+def generate_quiz_route(course_id: int, request: Request, background: BackgroundTasks):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    if not get_openrouter_api_key():
+        return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Le service IA n'est pas configuré.")
+    background.add_task(_run_quiz, course_id, user["id"], course)
+    return _flash_redirect(f"/courses/{course_id}?tab=practice", message="Nouveau quiz en préparation.")
+
+
+def _run_quiz(course_id: int, user_id: int, course: Dict[str, Any]) -> None:
+    try:
+        questions = generate_quiz(
+            raw_text=course.get("raw_text") or "",
+            subject=course.get("subject") or "Général",
+            language=course.get("language") or "fr",
+            num_questions=5,
+            user_id=user_id,
+        )
+        if questions:
+            save_quiz(course_id, questions, user_id=user_id)
+    except Exception as e:
+        TASK_ERRORS[f"quiz:{course_id}"] = str(e)
+
+
+@app.post("/courses/{course_id}/quiz/submit")
+async def submit_quiz(request: Request, course_id: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    form = await await_form(request)
+    quiz = get_latest_quiz(course_id, user_id=user["id"])
+    if not quiz:
+        return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Aucun quiz disponible.")
+    questions = quiz.get("questions") or []
+    score = 0
+    answers: Dict[str, Any] = {}
+    for idx, q in enumerate(questions):
+        selected = form.get(f"q_{idx}")
+        answers[str(idx)] = selected
+        try:
+            if selected is not None and int(selected) == int(q.get("answer_index", -1)):
+                score += 1
+        except (TypeError, ValueError):
+            pass
+    save_quiz_attempt(course_id, quiz["id"], score, len(questions), answers, user_id=user["id"])
+    return _flash_redirect(f"/courses/{course_id}?tab=practice", message=f"Résultat enregistré : {score}/{len(questions)}.")
+
+
+async def await_form(request: Request) -> Dict[str, str]:
+    data = await request.form()
+    return {k: str(v) for k, v in data.items()}
+
+
+@app.post("/courses/{course_id}/tutor")
+async def tutor_message(request: Request, course_id: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    question = str(form.get("message", "")).strip()
+    if not question:
+        return _flash_redirect(f"/courses/{course_id}?tab=tutor", error="Écrivez une question.")
+    if not get_openrouter_api_key():
+        return _flash_redirect(f"/courses/{course_id}?tab=tutor", error="Le service IA n'est pas configuré.")
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    add_chat_message(course_id, "user", question, user_id=user["id"])
+    history = [{"role": m["role"], "content": m["content"]} for m in get_chat_history(course_id, limit=12, user_id=user["id"])]
+    try:
+        answer = socratic_tutor_response(
+            messages=history,
+            course_context=course.get("summary_markdown") or course.get("raw_text") or "",
+            subject=course.get("subject") or "Général",
+            language=course.get("language") or "fr",
+            user_id=user["id"],
+            age=user.get("age"),
+        )
+        add_chat_message(course_id, "assistant", answer, user_id=user["id"])
+        return _flash_redirect(f"/courses/{course_id}?tab=tutor")
+    except Exception as e:
+        return _flash_redirect(f"/courses/{course_id}?tab=tutor", error=f"Sanad n'a pas pu répondre : {e}")
+
+
+@app.get("/courses/{course_id}/pdf")
+def course_pdf(request: Request, course_id: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    path = resolve_course_file_path(course.get("file_path"), file_name=course.get("file_name"), file_hash=course.get("file_hash"), user_id=course.get("user_id"))
+    if not path or not Path(path).exists():
+        return _render(request, "error.html", user, status_code=404, title="PDF introuvable", detail="Le fichier source n'est plus disponible.")
+    return FileResponse(path, media_type="application/pdf", filename=course.get("file_name") or f"cours_{course_id}.pdf")
+
+
+@app.post("/courses/{course_id}/create/{kind}")
+def create_asset(request: Request, course_id: int, kind: str, background: BackgroundTasks):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    if kind not in {"guide", "story", "simulation"}:
+        return RedirectResponse(f"/courses/{course_id}?tab=create", status_code=303)
+    if not get_openrouter_api_key():
+        return _flash_redirect(f"/courses/{course_id}?tab=create", error="Le service IA n'est pas configuré.")
+    background.add_task(_run_create, kind, course, user["id"])
+    return _flash_redirect(f"/courses/{course_id}?tab=create", message="Création lancée en arrière-plan. Actualisez dans quelques instants.")
+
+
+def _run_create(kind: str, course: Dict[str, Any], user_id: int) -> None:
+    try:
+        text = f"{course.get('title', '')}\n\n{course.get('summary_markdown', '')}\n\n{course.get('raw_text', '')}".strip()
+        if kind == "guide":
+            generate_complete_explanatory_guide(
+                course_id=course["id"],
+                course_text=text,
+                subject=course.get("subject") or "Général",
+                course_title=course.get("title") or "Cours",
+                language=course.get("language") or "fr",
+                user_id=user_id,
+            )
+        elif kind == "story":
+            generate_complete_story_and_pdf(
+                course_id=course["id"],
+                course_text=text,
+                subject=course.get("subject") or "Général",
+                course_title=course.get("title") or "Cours",
+                language=course.get("language") or "fr",
+                user_id=user_id,
+            )
+        else:
+            generate_course_animation_simulation(
+                course_text=text,
+                subject=course.get("subject") or "Général",
+                course_title=course.get("title") or "Cours",
+                language=course.get("language") or "fr",
+                user_id=user_id,
+            )
+    except Exception as e:
+        TASK_ERRORS[f"{kind}:{course['id']}"] = str(e)
+
+
+@app.get("/courses/{course_id}/simulation", response_class=HTMLResponse)
+def course_simulation(request: Request, course_id: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    html = get_course_animation(course_id) or ""
+    return HTMLResponse(html)
+
+
+@app.get("/progress", response_class=HTMLResponse)
+def progress_page(request: Request):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    stats = get_quiz_stats(user_id=user["id"])
+    overview = get_student_study_overview(user["id"])
+    trophies = get_student_trophies_by_course(user["id"])
+    return _render(request, "progress.html", user, stats=stats, overview=overview, trophies=trophies, page="progress")
+
+
+@app.get("/trophies", response_class=HTMLResponse)
+def trophies_page(request: Request):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    trophies = get_student_trophies_by_course(user["id"])
+    return _render(request, "trophies.html", user, trophies=trophies, page="trophies")
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    return _render(request, "settings.html", user, page="settings", model=get_openrouter_model(), levels=MOROCCAN_SCHOOL_LEVELS)
+
+
+@app.post("/settings")
+async def settings_save(request: Request):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    errors = []
+    try:
+        age_value = int(form.get("age", 14) or 14)
+    except (TypeError, ValueError):
+        age_value = 14
+    for fn, value, label in (
+        (update_user_name, str(form.get("name", "")), "nom"),
+        (update_user_age, age_value, "âge"),
+        (update_user_level, str(form.get("level", "")), "niveau"),
+    ):
+        try:
+            ok, message = fn(user["id"], value)
+            if not ok:
+                errors.append(message)
+        except Exception as e:
+            errors.append(f"{label} : {e}")
+    if errors:
+        return _flash_redirect("/settings", error=" ".join(errors))
+    return _flash_redirect("/settings", message="Profil mis à jour.")
+
+
+@app.get("/upload", response_class=HTMLResponse)
+def upload_page(request: Request):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    target_users = list_users(role="student") if user.get("role") == "admin" else []
+    return _render(request, "upload.html", user, target_users=target_users, page="upload")
+
+
+@app.post("/upload")
+async def upload_course(request: Request, background: BackgroundTasks, files: List[UploadFile] = File(...), target_id: str = Form("")):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    if user.get("role") == "admin" and target_id:
+        target_user_id = int(target_id)
+    elif user.get("role") == "admin":
+        target_user_id = None
+    else:
+        target_user_id = user["id"]
+    added: List[int] = []
+    duplicates = 0
+    for file in files:
+        content = await file.read()
+        if not content:
+            continue
+        result = ingest_pdf_bytes(content, file.filename or "cours.pdf", user_id=target_user_id)
+        if result.get("status") == "success":
+            added.append(result["course_id"])
+        else:
+            duplicates += 1
+    if added and get_openrouter_api_key():
+        for cid in added:
+            PREPARING.add((cid, target_user_id))
+            PREP_ATTEMPTED.add((cid, target_user_id))
+            background.add_task(_run_prep, cid, target_user_id)
+    if added:
+        return _flash_redirect(f"/courses/{added[0]}?tab=learn", message="Cours ajouté. Préparation automatique lancée." if get_openrouter_api_key() else "Cours ajouté.")
+    return _flash_redirect("/upload", error=f"Aucun nouveau cours ({duplicates} doublon(s)).")
+
+
+# ---------------------------------------------------------------------------
+# Admin
+# ---------------------------------------------------------------------------
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_page(request: Request):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    users = list_users()
+    kpis = get_global_admin_kpis()
+    return _render(request, "admin.html", user, users=users, kpis=kpis, page="admin")
+
+
+@app.post("/admin/users/{target_id}/{action}")
+def admin_user_action(request: Request, target_id: int, action: str):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    if action == "approve":
+        ok, message = set_user_approved_status(target_id, True, requesting_admin_id=user["id"])
+    elif action == "block":
+        ok, message = set_user_blocked_status(target_id, True, requesting_admin_id=user["id"])
+    elif action == "unblock":
+        ok, message = set_user_blocked_status(target_id, False, requesting_admin_id=user["id"])
+    elif action == "delete":
+        ok, message = delete_user_account(target_id, requesting_admin_id=user["id"])
+    else:
+        ok, message = False, "Action inconnue."
+    return _flash_redirect("/admin", message=message if ok else "", error="" if ok else message)
+
+
+# ---------------------------------------------------------------------------
+# Errors
+# ---------------------------------------------------------------------------
+
+@app.exception_handler(404)
+def not_found(request: Request, exc):
+    return _render(request, "error.html", _current_user(request), status_code=404, title="Page introuvable", detail="La page demandée n'existe pas.")

@@ -1,0 +1,16 @@
+<div class="section-head"><div><span class="eyebrow">Atelier</span><h2>Créer un support</h2></div></div>
+<p class="muted">Les supports lourds sont générés en arrière-plan. Actualisez la page après quelques instants.</p>
+<div class="create-grid">
+  <div class="create-card">
+    <span class="create-icon">📐</span><h3>Guide visuel</h3><p>Diapositives, schémas et PDF pédagogique.</p>
+    {% if guide_pdf %}<a class="btn btn-primary" href="{{ guide_pdf }}" target="_blank">Ouvrir le guide</a>{% else %}<form method="post" action="/courses/{{ course.id }}/create/guide"><button class="btn btn-secondary" type="submit">Créer le guide</button></form>{% endif %}
+  </div>
+  <div class="create-card">
+    <span class="create-icon">🎨</span><h3>Album illustré</h3><p>Histoire à l'aquarelle avec narration et PDF.</p>
+    {% if story_pdf %}<a class="btn btn-primary" href="{{ story_pdf }}" target="_blank">Ouvrir l'album</a>{% else %}<form method="post" action="/courses/{{ course.id }}/create/story"><button class="btn btn-secondary" type="submit">Créer l'album</button></form>{% endif %}
+  </div>
+  <div class="create-card">
+    <span class="create-icon">🧪</span><h3>Simulation</h3><p>Expérience interactive pour comprendre en manipulant.</p>
+    {% if animation %}<a class="btn btn-primary" href="/courses/{{ course.id }}/simulation" target="_blank">Ouvrir la simulation</a>{% else %}<form method="post" action="/courses/{{ course.id }}/create/simulation"><button class="btn btn-secondary" type="submit">Créer la simulation</button></form>{% endif %}
+  </div>
+</div>

@@ -1173,6 +1173,7 @@ def get_user_from_session_token(token: Optional[str]) -> Optional[Dict[str, Any]
                 "is_blocked": row_dict.get("is_blocked", 0),
                 "is_approved": row_dict.get("is_approved", 1),
                 "has_custom_name": row_dict.get("has_custom_name", 0),
+                "onboarding_completed": row_dict.get("onboarding_completed", 1),
                 "age": row_dict.get("age", 14),
                 "level": row_dict.get("level"),
                 "created_at": row_dict.get("created_at"),

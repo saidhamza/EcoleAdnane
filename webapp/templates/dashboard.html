@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Accueil{% endblock %}
+{% block content %}
+{% set rank_emoji = rank.emoji if rank else '🌱' %}
+<section class="hero-card">
+  <div class="hero-main">
+    <span class="eyebrow">{{ cycle.badge_text }} · Votre espace de révision</span>
+    <h1>Bonjour, {{ user.name }} 👋</h1>
+    <p>Un seul objectif aujourd'hui : avancer un peu. Choisissez un cours, lisez la fiche, puis testez-vous.</p>
+    <div class="pill-row">
+      <span class="pill">🎖️ {{ rank_emoji }} {{ rank.label if rank else 'Apprenti' }}</span>
+      <span class="pill">🔥 Série : {{ study.streak or 0 }} jour(s)</span>
+      <span class="pill">📚 {{ courses|length }} cours</span>
+    </div>
+  </div>
+  <div class="hero-side">
+    <span class="level-badge">Niveau {{ study.level or 1 }}</span>
+    <div class="xp-line"><span>{{ study.xp_in_level or 0 }} XP</span><span>{{ study.xp_per_level or 200 }} XP</span></div>
+    <div class="xp-bar"><span style="width: {{ ((study.xp_in_level or 0) / (study.xp_per_level or 200) * 100)|round(0) }}%"></span></div>
+    <small>Chaque quiz vous rapproche du niveau suivant.</small>
+  </div>
+</section>
+
+<div class="stat-grid">
+  <div class="stat-card"><span>📚</span><strong>{{ courses|length }}</strong><small>Cours disponibles</small></div>
+  <div class="stat-card"><span>📝</span><strong>{{ stats.total_attempts or 0 }}</strong><small>Quiz terminés</small></div>
+  <div class="stat-card"><span>🎯</span><strong>{{ (stats.average_success_rate or 0)|round(0)|int }}%</strong><small>Moyenne générale</small></div>
+  <div class="stat-card"><span>🏆</span><strong>{{ trophies.unlocked_trophies or 0 }}</strong><small>Trophées gagnés</small></div>
+</div>
+
+{% if continue_course %}
+<h2 class="section-title">▶️ Reprendre là où vous en étiez</h2>
+<div class="continue-card">
+  <div class="continue-icon">📖</div>
+  <div>
+    <span class="eyebrow">{{ continue_course.subject }}</span>
+    <h3>{{ continue_course.title }}</h3>
+    <p class="muted">Meilleur score : <strong>{{ course_progress.get(continue_course.id, {}).get('best', 0) }}%</strong></p>
+  </div>
+  <a class="btn btn-primary" href="/courses/{{ continue_course.id }}">Continuer</a>
+</div>
+{% endif %}
+
+<div class="section-head"><h2 class="section-title">📚 Choisir un cours</h2><a class="link" href="/courses">Voir tous</a></div>
+{% if courses %}
+<div class="course-grid">
+  {% for c in courses[:6] %}
+  {% set p = course_progress.get(c.id, {}) %}
+  <a class="course-card" href="/courses/{{ c.id }}">
+    <div class="course-top"><span class="badge">{{ c.subject }}</span><span class="lang">{{ c.language|upper }}</span></div>
+    <h3>{{ c.title }}</h3>
+    <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
+    <div class="progress"><span style="width: {{ p.best or 0 }}%"></span></div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-card"><h3>Votre bibliothèque est vide</h3><p>Ajoutez un PDF pour commencer une révision guidée.</p><a class="btn btn-primary" href="/upload">Ajouter mon premier cours</a></div>
+{% endif %}
+
+<h2 class="section-title">🧭 Comment réviser en 3 étapes</h2>
+<div class="step-grid">
+  <div class="step-card"><span class="step-num">1</span><h4>📖 Lire la fiche</h4><p>Résumé clair, schéma et notions essentielles.</p></div>
+  <div class="step-card"><span class="step-num">2</span><h4>✏️ Faire un quiz</h4><p>Entraînement court avec correction et score.</p></div>
+  <div class="step-card"><span class="step-num">3</span><h4>🤖 Demander à Sanad</h4><p>Une question bloquée ? Le tuteur vous guide.</p></div>
+</div>
+{% endblock %}

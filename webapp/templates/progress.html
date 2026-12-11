@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Progrès{% endblock %}
+{% block content %}
+<span class="eyebrow">Progression</span>
+<h1>Mes progrès</h1>
+<div class="stat-grid">
+  <div class="stat-card"><span>📝</span><strong>{{ stats.total_attempts or 0 }}</strong><small>Quiz terminés</small></div>
+  <div class="stat-card"><span>✅</span><strong>{{ stats.total_score or 0 }}</strong><small>Bonnes réponses</small></div>
+  <div class="stat-card"><span>🎯</span><strong>{{ (stats.average_success_rate or 0)|round(0)|int }}%</strong><small>Moyenne</small></div>
+  <div class="stat-card"><span>🏆</span><strong>{{ trophies.unlocked_trophies or 0 }}/{{ trophies.total_trophies or 0 }}</strong><small>Trophées</small></div>
+</div>
+
+<div class="two-col">
+  <section class="card">
+    <h2>Maîtrise par matière</h2>
+    {% for s in stats.by_subject or [] %}
+    <div class="subject-row"><div><span class="badge">{{ s.subject }}</span><strong>{{ s.success_rate }}%</strong></div><div class="progress"><span style="width: {{ s.success_rate }}%"></span></div><small>{{ s.attempts }} quiz</small></div>
+    {% else %}<p class="muted">Aucun entraînement pour le moment.</p>{% endfor %}
+  </section>
+  <section class="card">
+    <h2>Derniers entraînements</h2>
+    {% for a in stats.recent_attempts or [] %}
+    <div class="list-row"><span><strong>{{ a.course_title }}</strong><small>{{ a.subject }} · {{ a.completed_at[:16] }}</small></span><span class="score">{{ a.score }}/{{ a.total_questions }}</span></div>
+    {% else %}<p class="muted">Vos résultats apparaîtront ici.</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Ajouter un cours{% endblock %}
+{% block content %}
+<section class="narrow">
+  <span class="eyebrow">Nouveau cours</span>
+  <h1>Ajouter un cours</h1>
+  <p class="muted">Déposez un PDF. L'application prépare automatiquement la fiche, la carte mentale et le quiz.</p>
+  <form class="card form-card" method="post" action="/upload" enctype="multipart/form-data">
+    {% if user.role == 'admin' %}
+    <label>Destinataire
+      <select name="target_id">
+        <option value="">Cours commun de l'établissement</option>
+        {% for s in target_users %}<option value="{{ s.id }}">{{ s.name }} ({{ s.email }})</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="dropzone">PDF du cours<input type="file" name="files" accept="application/pdf" multiple required></label>
+    <button class="btn btn-primary btn-wide" type="submit">Ajouter et préparer</button>
+  </form>
+</section>
+{% endblock %}

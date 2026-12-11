@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Connexion{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <div class="auth-card">
+    <div class="auth-brand"><span>🎓</span></div>
+    <h1>Ecole Adnane</h1>
+    <p class="auth-lead">Réviser autrement, avec un tuteur qui s'adapte à ton niveau.</p>
+    <div class="auth-pills"><span>🤖 Sanad</span><span>📚 Fiches</span><span>🎯 Quiz</span><span>🏆 Trophées</span></div>
+    {% if oauth_ready %}
+      <a class="btn btn-primary btn-lg" href="{{ auth_url }}">Continuer avec Google</a>
+      <p class="auth-note">Connexion officielle sécurisée. Votre compte devra être approuvé par l'administrateur.</p>
+    {% else %}
+      <div class="alert error">Google OAuth n'est pas encore configuré sur le serveur.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

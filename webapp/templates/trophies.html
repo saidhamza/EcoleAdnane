@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Trophées{% endblock %}
+{% block content %}
+<div class="trophy-hero">
+  <div><span class="eyebrow">Récompenses</span><h1>{{ trophies.rank }}</h1><p>{{ trophies.rank_quote }}</p></div>
+  <div class="trophy-score">{{ trophies.unlocked_trophies or 0 }}<small>/ {{ trophies.total_trophies or 0 }}</small></div>
+</div>
+<div class="progress big"><span style="width: {{ trophies.completion_rate or 0 }}%"></span></div>
+<h2 class="section-title">Par cours</h2>
+<div class="trophy-grid">
+  {% for c in trophies.courses_trophies or [] %}
+  <div class="trophy-card">
+    <div class="course-top"><span class="badge">{{ c.subject }}</span><strong>{{ c.unlocked_trophies }}/{{ c.total_trophies }}</strong></div>
+    <h3>{{ c.course_title }}</h3>
+    <div class="progress"><span style="width: {{ c.completion_rate }}%"></span></div>
+    <a class="link" href="/courses/{{ c.course_id }}">Ouvrir le cours</a>
+  </div>
+  {% else %}<div class="empty-card"><p>Aucun trophée pour le moment. Commencez un quiz !</p></div>{% endfor %}
+</div>
+{% endblock %}
