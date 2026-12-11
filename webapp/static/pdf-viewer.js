@@ -1,6 +1,11 @@
 (function () {
   const host = document.getElementById('pdf-viewer');
-  if (!host || !window.pdfjsLib) return;
+  if (!host) return;
+  if (!window.pdfjsLib) {
+    const status = host.querySelector('.pdf-status');
+    if (status) status.innerHTML = '<div class="alert error">Visionneuse indisponible. <a href="' + host.getAttribute('data-src') + '" target="_blank">Ouvrir le PDF</a></div>';
+    return;
+  }
   const url = host.getAttribute('data-src');
   if (!url) return;
   const stage = host.querySelector('.pdf-stage');
@@ -13,7 +18,7 @@
   let rendering = false;
   let canvases = [];
 
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.min.js?v=1';
 
   function updateUi() {
     if (pageLabel) pageLabel.textContent = 'Page ' + currentPage + ' / ' + (pdf ? pdf.numPages : 0);

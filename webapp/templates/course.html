@@ -43,6 +43,9 @@
 </div>
 {% endblock %}
 {% block scripts %}
-{% if view_as %}<div class="view-banner small">Consultation en lecture seule de l'élève {{ view_as.name }}.</div>{% endif %}
+{% if tab == 'document' %}
+<script src="/assets/vendor/pdf.min.js?v=1"></script>
+<script src="/assets/pdf-viewer.js"></script>
+{% endif %}
 {% if preparing or (tab == 'create' and create_in_progress) %}<script>setTimeout(function(){ location.reload(); }, 7000);</script>{% endif %}
 {% endblock %}

@@ -78,6 +78,9 @@ class WebAppTests(unittest.TestCase):
         viewer_js = client.get("/assets/pdf-viewer.js")
         self.assertEqual(viewer_js.status_code, 200)
         self.assertIn("pdfjsLib", viewer_js.text)
+        for asset in ("/assets/vendor/pdf.min.js", "/assets/vendor/pdf.worker.min.js"):
+            resp = client.get(asset)
+            self.assertEqual(resp.status_code, 200)
 
     def test_pending_student_is_gated(self):
         student = create_or_get_google_user("web_pending@ecole.test", "Élève Attente")
@@ -455,6 +458,7 @@ class WebAppExtendedTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Contenu d'histoire.", response.text)
         self.assertIn("pdf-viewer", response.text)
+        self.assertIn("/assets/vendor/pdf.min.js", response.text)
         self.assertIn("Télécharger", response.text)
 
     def test_concept_map_parser(self):
