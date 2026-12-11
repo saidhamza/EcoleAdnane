@@ -22,6 +22,12 @@ Application web 100% Python propulsée par **Streamlit**, **SQLite** et **OpenRo
 - **Clé OpenRouter centralisée côté serveur :**
   - Une seule clé `OPENROUTER_API_KEY` est définie dans l'environnement du serveur et utilisée par tous les élèves approuvés.
   - Aucune clé API n'est demandée, affichée ou stockée depuis le navigateur.
+- **Préparation automatique après import :**
+  - Dès qu'un PDF est ajouté, l'application prépare la fiche de révision, la carte mentale et un premier quiz.
+  - L'élève n'a plus à cliquer sur une série de boutons de génération.
+- **Interface élève simplifiée :**
+  - Un accueil avec « Continuer », les cours et les progrès.
+  - Cinq onglets maximum par cours : Apprendre, S'entraîner, Créer, Sanad, Document.
 - **Inscriptions contrôlées :**
   - Le premier compte devient administrateur ; les nouveaux élèves restent en attente jusqu'à validation par l'administrateur.
 

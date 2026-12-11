@@ -312,6 +312,7 @@ from services.config_manager import (
     save_openrouter_model,
     test_openrouter_connection,
 )
+from services.course_prep import prepare_course_core
 from services.secret_store import install_log_redaction
 from services.downloader import (
     ingest_pdf_bytes,
@@ -2242,6 +2243,211 @@ button[data-baseweb="tab"][aria-selected="true"] * {{
     -webkit-text-fill-color: var(--ea-text) !important;
 }}
 
+/* ---- Student Home ---- */
+.stu-hero {{
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    align-items: stretch;
+    padding: 28px 30px;
+    border-radius: 24px;
+    background: linear-gradient(135deg, var(--ea-surface) 0%, var(--ea-surface-hover) 100%);
+    border: 1px solid var(--ea-border);
+    box-shadow: var(--ea-card-shadow);
+    margin: 4px 0 22px;
+    position: relative;
+    overflow: hidden;
+}}
+.stu-hero::after {{
+    content: "";
+    position: absolute;
+    width: 280px; height: 280px;
+    right: -90px; top: -130px;
+    background: radial-gradient(circle, var(--ea-primary-glow) 0%, transparent 70%);
+    pointer-events: none;
+}}
+.stu-hero-main {{ max-width: 680px; position: relative; z-index: 1; }}
+.stu-kicker {{
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ea-primary);
+    background: var(--ea-hero-badge-bg);
+    border: 1px solid var(--ea-hero-badge-border);
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+}}
+.stu-hero h1 {{
+    margin: 0 0 8px !important;
+    font-family: 'Source Serif 4', Georgia, serif;
+    font-size: clamp(1.7rem, 3vw, 2.5rem) !important;
+    line-height: 1.12 !important;
+    color: var(--ea-hero-title) !important;
+    letter-spacing: -0.02em;
+}}
+.stu-hero p {{
+    margin: 0 !important;
+    color: var(--ea-hero-desc);
+    font-size: 0.98rem;
+    line-height: 1.55;
+}}
+.stu-pill-row {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }}
+.stu-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--ea-hero-badge-color);
+    background: var(--ea-hero-badge-bg);
+    border: 1px solid var(--ea-hero-badge-border);
+    border-radius: 999px;
+    padding: 5px 11px;
+}}
+.stu-hero-side {{
+    min-width: 230px;
+    align-self: center;
+    padding: 16px 18px;
+    border-radius: 18px;
+    background: var(--ea-surface);
+    border: 1px solid var(--ea-border);
+    position: relative;
+    z-index: 1;
+}}
+.stu-level-badge {{
+    display: inline-block;
+    background: var(--ea-primary);
+    color: var(--ea-on-primary);
+    font-size: 0.78rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+}}
+.stu-xp-label {{
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--ea-text-muted);
+    margin-bottom: 5px;
+}}
+.stu-xp-bar {{
+    height: 9px;
+    border-radius: 999px;
+    background: var(--ea-border);
+    overflow: hidden;
+}}
+.stu-xp-bar span {{
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--ea-primary), var(--ea-emerald));
+}}
+.stu-hero-note {{ font-size: 0.72rem; color: var(--ea-text-dim); margin-top: 10px; line-height: 1.4; }}
+.stu-stats {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}}
+.stu-stat {{
+    background: var(--ea-surface);
+    border: 1px solid var(--ea-border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: var(--ea-card-shadow);
+}}
+.stu-stat-ico {{ font-size: 1.25rem; }}
+.stu-stat strong {{
+    display: block;
+    font-size: 1.55rem;
+    line-height: 1.15;
+    color: var(--ea-text);
+    margin-top: 4px;
+}}
+.stu-stat small {{ font-size: 0.74rem; font-weight: 600; color: var(--ea-text-muted); }}
+.stu-section-title {{
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--ea-text);
+    margin: 22px 0 10px;
+    letter-spacing: -0.01em;
+}}
+.stu-continue {{
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--ea-surface);
+    border: 1.5px solid var(--ea-primary);
+    border-radius: 18px;
+    padding: 18px 20px;
+    box-shadow: var(--ea-card-shadow);
+}}
+.stu-continue-icon {{
+    width: 52px; height: 52px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 14px;
+    font-size: 1.5rem;
+    background: var(--ea-hero-badge-bg);
+}}
+.stu-continue-sub {{ font-size: 0.72rem; font-weight: 800; color: var(--ea-primary); text-transform: uppercase; letter-spacing: 0.06em; }}
+.stu-continue-body h3 {{ margin: 2px 0 4px !important; font-size: 1.08rem !important; color: var(--ea-text) !important; }}
+.stu-continue-meta {{ font-size: 0.78rem; color: var(--ea-text-muted); }}
+.stu-course-top {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }}
+.stu-lang {{ font-size: 0.68rem; font-weight: 800; color: var(--ea-text-dim); }}
+.stu-course-title {{
+    font-size: 0.98rem;
+    font-weight: 800;
+    line-height: 1.3;
+    color: var(--ea-text);
+    min-height: 44px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-bottom: 6px;
+}}
+.stu-course-status {{ font-size: 0.74rem; font-weight: 600; color: var(--ea-text-muted); margin-bottom: 4px; }}
+.stu-steps {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}}
+.stu-step {{
+    background: var(--ea-surface);
+    border: 1px solid var(--ea-border);
+    border-radius: 16px;
+    padding: 18px;
+    box-shadow: var(--ea-card-shadow);
+}}
+.stu-step-num {{
+    display: inline-flex;
+    width: 26px; height: 26px;
+    align-items: center; justify-content: center;
+    border-radius: 50%;
+    background: var(--ea-primary);
+    color: var(--ea-on-primary);
+    font-size: 0.78rem;
+    font-weight: 800;
+    margin-bottom: 10px;
+}}
+.stu-step h4 {{ margin: 0 0 6px !important; font-size: 0.94rem !important; color: var(--ea-text) !important; }}
+.stu-step p {{ margin: 0 !important; font-size: 0.78rem; line-height: 1.45; color: var(--ea-text-muted); }}
+@media (max-width: 900px) {{
+    .stu-hero {{ flex-direction: column; padding: 22px; }}
+    .stu-hero-side {{ width: 100%; }}
+    .stu-stats, .stu-steps {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+}}
+@media (max-width: 620px) {{
+    .stu-stats, .stu-steps {{ grid-template-columns: 1fr; }}
+}}
+
 </style>
 """
 
@@ -2283,6 +2489,7 @@ st.markdown(get_custom_css(theme=current_theme), unsafe_allow_html=True)
 
 
 NAV_SHORT_LABELS = {
+    "🏠 Accueil": "🏠 Accueil",
     "📚 Mes Cours (Révisions)": "📚 Mes cours",
     "➕ Ajouter un Cours": "➕ Ajouter un cours",
     "📊 Mes Progrès": "📊 Progrès",
@@ -2989,6 +3196,161 @@ def render_magnificent_trophy_grid(badges: List[Dict[str, Any]], cols_count: int
 
 
 # ===========================================================================
+# ACCUEIL ÉLÈVE — parcours simplifié
+# ===========================================================================
+
+def render_student_home(
+    active_user_id: int,
+    active_user: Dict[str, Any],
+    is_admin_view: bool = False,
+    menu_state_key: str = "topnav_student",
+) -> None:
+    """Tableau de bord unique : reprendre un cours, voir ses progrès et choisir un cours."""
+    courses = list_courses(user_id=active_user_id)
+    study = get_student_study_overview(active_user_id)
+    stats = get_quiz_stats(user_id=active_user_id)
+    trophies_ov = get_student_trophies_by_course(active_user_id)
+    ranks = get_student_ranks([active_user_id])
+    rank = ranks.get(active_user_id, {"emoji": "🌱", "label": "Apprenti"})
+    cycle = get_pedagogical_cycle(active_user.get("age"), level=active_user.get("level"))
+    user_name = html.escape(str(active_user.get("name") or "Élève"))
+    level = int(study.get("level", 1) or 1)
+    xp_in_level = int(study.get("xp_in_level", 0) or 0)
+    xp_per_level = int(study.get("xp_per_level", 200) or 200)
+    streak = int(study.get("streak", 0) or 0)
+    progress_ratio = max(0, min(100, round(xp_in_level / xp_per_level * 100))) if xp_per_level else 0
+    trophies_count = int(trophies_ov.get("unlocked_trophies", 0) or 0)
+    avg_rate = float(stats.get("average_success_rate", 0.0) or 0.0)
+
+    if is_admin_view:
+        st.info(f"👀 Vous consultez l'espace élève de **{user_name}**.")
+
+    if not courses:
+        render_html(
+            f'<div class="stu-hero"><div><div class="stu-kicker">{html.escape(str(cycle.get("badge_text", "3AC")))} · Premiers pas</div>'
+            f'<h1>Bienvenue, {user_name} 👋</h1>'
+            f'<p>Ajoutez votre premier cours PDF pour commencer une révision guidée, simple et motivante.</p></div></div>'
+        )
+        if st.button("➕ Ajouter mon premier cours", type="primary", use_container_width=True, key="home_add_first_course"):
+            st.session_state[menu_state_key] = "➕ Ajouter un Cours"
+            st.rerun()
+        return
+
+    def _open_course(course_id: int) -> None:
+        st.session_state["student_selected_course_id"] = course_id
+        st.session_state["revision_view_segmented"] = "📖 Espace d'Étude Immergé"
+        st.session_state[menu_state_key] = "📚 Mes Cours (Révisions)"
+
+    def _open_catalog() -> None:
+        st.session_state["revision_view_segmented"] = "🗂️ Catalogue des Cours"
+        st.session_state[menu_state_key] = "📚 Mes Cours (Révisions)"
+
+    def _open_add_course() -> None:
+        st.session_state[menu_state_key] = "➕ Ajouter un Cours"
+
+    valid_ids = {c["id"] for c in courses}
+    continue_id = study.get("last_course_id") or st.session_state.get("student_selected_course_id")
+    if continue_id not in valid_ids:
+        continue_id = courses[0]["id"]
+    continue_course = next(c for c in courses if c["id"] == continue_id)
+    continue_prog = study.get("courses", {}).get(continue_id, {})
+    continue_best = int(continue_prog.get("best", 0) or 0)
+    continue_title = html.escape(str(continue_course.get("title") or "Cours"))
+    continue_subject = html.escape(str(continue_course.get("subject") or ""))
+
+    render_html(
+        f'<div class="stu-hero">'
+        f'<div class="stu-hero-main">'
+        f'<div class="stu-kicker">{html.escape(str(cycle.get("badge_text", "3AC")))} · Votre espace de révision</div>'
+        f'<h1>Bonjour, {user_name} 👋</h1>'
+        f'<p>Un seul objectif aujourd’hui : avancer un peu. Choisissez un cours, lisez la fiche, puis testez-vous.</p>'
+        f'<div class="stu-pill-row">'
+        f'<span class="stu-pill">🎖️ {rank.get("emoji", "🌱")} {html.escape(str(rank.get("label", "Apprenti")))}</span>'
+        f'<span class="stu-pill">🔥 Série : {streak} jour(s)</span>'
+        f'<span class="stu-pill">📚 {len(courses)} cours</span>'
+        f'</div></div>'
+        f'<div class="stu-hero-side">'
+        f'<div class="stu-level-badge">Niveau {level}</div>'
+        f'<div class="stu-xp-label"><span>{xp_in_level} XP</span><span>{xp_per_level} XP</span></div>'
+        f'<div class="stu-xp-bar"><span style="width:{progress_ratio}%"></span></div>'
+        f'<div class="stu-hero-note">Chaque quiz vous rapproche du niveau suivant.</div>'
+        f'</div></div>'
+    )
+
+    render_html(
+        f'<div class="stu-stats">'
+        f'<div class="stu-stat"><span class="stu-stat-ico">📚</span><strong>{len(courses)}</strong><small>Cours disponibles</small></div>'
+        f'<div class="stu-stat"><span class="stu-stat-ico">📝</span><strong>{int(stats.get("total_attempts", 0) or 0)}</strong><small>Quiz terminés</small></div>'
+        f'<div class="stu-stat"><span class="stu-stat-ico">🎯</span><strong>{avg_rate:.0f}%</strong><small>Moyenne générale</small></div>'
+        f'<div class="stu-stat"><span class="stu-stat-ico">🏆</span><strong>{trophies_count}</strong><small>Trophées gagnés</small></div>'
+        f'</div>'
+    )
+
+    st.markdown('<div class="stu-section-title">▶️ Reprendre là où vous en étiez</div>', unsafe_allow_html=True)
+    render_html(
+        f'<div class="stu-continue">'
+        f'<div class="stu-continue-icon">📖</div>'
+        f'<div class="stu-continue-body">'
+        f'<div class="stu-continue-sub">{continue_subject}</div>'
+        f'<h3>{continue_title}</h3>'
+        f'<div class="stu-continue-meta">Meilleur score : <strong>{continue_best}%</strong> · {"Maîtrisé" if continue_best >= 70 else "À consolider"}</div>'
+        f'</div></div>'
+    )
+    st.button(
+        f"▶️ Continuer « {continue_course.get('title', 'Cours')} »",
+        type="primary",
+        use_container_width=True,
+        key=f"home_continue_{continue_id}",
+        on_click=_open_course,
+        args=(continue_id,),
+    )
+
+    st.markdown('<div class="stu-section-title">📚 Choisir un cours</div>', unsafe_allow_html=True)
+    top_courses = courses[:6]
+    for i in range(0, len(top_courses), 3):
+        cols = st.columns(3)
+        for col, course in zip(cols, top_courses[i:i + 3]):
+            cid = course["id"]
+            c_prog = study.get("courses", {}).get(cid, {})
+            best = int(c_prog.get("best", 0) or 0)
+            title = html.escape(str(course.get("title") or "Cours"))
+            subject = html.escape(str(course.get("subject") or ""))
+            lang = "AR" if course.get("language") == "ar" else ("EN" if course.get("language") == "en" else "FR")
+            badge_cls = get_subject_badge_class(course.get("subject", ""))
+            status = "✅ Maîtrisé" if best >= 70 else ("📈 En cours" if c_prog else "🆕 À commencer")
+            with col:
+                with st.container(border=True):
+                    render_html(
+                        f'<div class="stu-course-top"><span class="badge-subject {badge_cls}">{subject}</span><span class="stu-lang">{lang}</span></div>'
+                        f'<div class="stu-course-title">{title}</div>'
+                        f'<div class="stu-course-status">{status} · {best}%</div>'
+                    )
+                    st.progress(best / 100.0)
+                    st.button(
+                        "Ouvrir ce cours",
+                        key=f"home_open_{cid}",
+                        use_container_width=True,
+                        on_click=_open_course,
+                        args=(cid,),
+                    )
+
+    b1, b2 = st.columns(2)
+    with b1:
+        st.button("🗂️ Voir tous mes cours", use_container_width=True, key="home_all_courses", on_click=_open_catalog)
+    with b2:
+        st.button("➕ Ajouter un cours", use_container_width=True, key="home_add_course", on_click=_open_add_course)
+
+    st.markdown('<div class="stu-section-title">🧭 Comment réviser en 3 étapes</div>', unsafe_allow_html=True)
+    render_html(
+        '<div class="stu-steps">'
+        '<div class="stu-step"><span class="stu-step-num">1</span><h4>📖 Lire la fiche</h4><p>Résumé clair, schéma et notions essentielles du cours.</p></div>'
+        '<div class="stu-step"><span class="stu-step-num">2</span><h4>✏️ Faire un quiz</h4><p>Entraînement court avec correction immédiate et score.</p></div>'
+        '<div class="stu-step"><span class="stu-step-num">3</span><h4>🤖 Demander à Sanad</h4><p>Une question bloquée ? Le tuteur vous guide pas à pas.</p></div>'
+        '</div>'
+    )
+
+
+# ===========================================================================
 # APPLICATION AUTHENTIFIÉE
 # ===========================================================================
 
@@ -3028,6 +3390,12 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
     logged_in_user_id = current_user["id"]
     user_role = current_user.get("role", "student")
     is_admin = user_role == "admin"
+
+    # Après une ingestion préparée automatiquement, ouvrir directement le cours.
+    pending_open_course = st.session_state.pop("_ea_pending_open_course", None)
+    if pending_open_course:
+        st.session_state["student_selected_course_id"] = pending_open_course
+        st.session_state["revision_view_segmented"] = "📖 Espace d'Étude Immergé"
 
     # Synchronisation continue du cookie de session (jamais dans l'URL) pour résistance au refresh F5
     session_token = st.session_state.get("session_token")
@@ -3116,11 +3484,11 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             active_user_id = int(chosen_space)
             active_student_info = get_user_by_id(active_user_id)
             student_menu_items = [
+                "🏠 Accueil",
                 "📚 Mes Cours (Révisions)",
                 "➕ Ajouter un Cours",
                 "📊 Mes Progrès",
-                "🏆 Trophées & Badges",
-                "⚙️ Sauvegardes & Paramètres de l'élève",
+                "⚙️ Paramètres & Sauvegardes",
             ]
             default_menu_idx = 0
             if "admin_student_menu_choice" in st.session_state:
@@ -3129,6 +3497,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     default_menu_idx = student_menu_items.index(choice)
 
             with c_nav:
+                if pending_open_course and active_user_id:
+                    st.session_state[f"admin_student_menu_{active_user_id}"] = "📚 Mes Cours (Révisions)"
                 menu = st.radio(
                     f"Espace de {active_student_info['name']}",
                     student_menu_items,
@@ -3139,9 +3509,11 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 )
     else:
         with c_nav:
+            if pending_open_course:
+                st.session_state["topnav_student"] = "📚 Mes Cours (Révisions)"
             menu = st.radio(
                 "Mon Espace d'Apprentissage",
-                ["📚 Mes Cours (Révisions)", "➕ Ajouter un Cours", "📊 Mes Progrès", "🏆 Mes Trophées", "⚙️ Paramètres & Sauvegardes"],
+                ["🏠 Accueil", "📚 Mes Cours (Révisions)", "➕ Ajouter un Cours", "📊 Mes Progrès", "⚙️ Paramètres & Sauvegardes"],
                 index=0,
                 format_func=nav_label,
                 label_visibility="collapsed",
@@ -3737,6 +4109,20 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
         return
 
     # -----------------------------------------------------------------------
+    # VUE ÉLÈVE : ACCUEIL SIMPLIFIÉ
+    # -----------------------------------------------------------------------
+    if menu == "🏠 Accueil":
+        home_student = active_student_info if (is_admin and active_student_info) else current_user
+        home_menu_key = f"admin_student_menu_{active_user_id}" if (is_admin and active_student_info) else "topnav_student"
+        render_student_home(
+            active_user_id=active_user_id,
+            active_user=home_student,
+            is_admin_view=bool(is_admin and active_student_info),
+            menu_state_key=home_menu_key,
+        )
+        return
+
+    # -----------------------------------------------------------------------
     # VUE ÉLÈVE : MES COURS (RÉVISIONS PAR ÉLÈVE)
     # -----------------------------------------------------------------------
     if menu == "📚 Mes Cours (Révisions)":
@@ -4090,6 +4476,37 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
         is_en = current_course["language"] == "en"
         badge_cls = get_subject_badge_class(current_course["subject"])
 
+        # Préparation automatique à la première ouverture si un contenu essentiel manque.
+        _prep_flag = f"_ea_auto_prep_attempted_{current_course['id']}"
+        _needs_prep = (
+            not (current_course.get("summary_markdown") or "").strip()
+            or not (get_course_mindmap(current_course["id"]) or "").strip()
+            or not get_latest_quiz(current_course["id"], user_id=active_user_id)
+        )
+        if _needs_prep and ai_ok and not st.session_state.get(_prep_flag):
+            st.session_state[_prep_flag] = True
+            st.markdown("#### ✨ Préparation automatique de ce cours")
+            _prep_bar = st.progress(0)
+            _prep_state = st.empty()
+
+            def _open_prep_progress(step, total_steps, label):
+                _prep_bar.progress(step / total_steps if total_steps else 1.0)
+                _prep_state.caption(f"⏳ {label}")
+
+            with st.spinner("Fiche, carte mentale et quiz en préparation…"):
+                _prep_res = prepare_course_core(
+                    course_id=current_course["id"],
+                    user_id=active_user_id,
+                    progress_callback=_open_prep_progress,
+                )
+            if _prep_res.get("errors"):
+                st.warning(
+                    "La préparation automatique est partielle. Vous pouvez relancer chaque contenu depuis son onglet."
+                )
+            else:
+                st.success("✅ Votre cours est prêt : fiche, carte mentale et quiz.")
+                st.rerun()
+
         # La suppression d'un cours est autorisée pour l'admin ou pour l'élève propriétaire de son cours
         can_delete = is_admin or (current_course.get("user_id") == active_user_id)
 
@@ -4435,39 +4852,41 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 """
             )
 
+        # Navigation simplifiée : 5 grands onglets, le document source en dernier.
         if is_ar:
-            tab_doc, tab_fiche, tab_schema, tab_notions, tab_simulation, tab_quiz, tab_tuteur, tab_trophies = st.tabs([
-                "📄 وثيقة الدرس",
-                "⚡ بطاقة المراجعة",
-                "🧠 خريطة ذهنية",
-                "🎯 المفاهيم والمكتسبات",
-                "📚 دليل مرئي وقصة مصورة (PDF)",
-                "📝 تدريب الامتحان",
-                "🤖 الأستاذ سند",
-                "🏆 شارات وكؤوس الدرس",
-            ])
+            _tab_labels = [
+                "📖 أتعلّم",
+                "✏️ أتدرّب",
+                "🎨 أُنشئ",
+                "🤖 سند",
+                "📄 الوثيقة",
+            ]
         elif is_en:
-            tab_doc, tab_fiche, tab_schema, tab_notions, tab_simulation, tab_quiz, tab_tuteur, tab_trophies = st.tabs([
-                "📄 Course Document",
-                "⚡ Revision Sheet",
-                "🧠 Mind Map",
-                "🎯 Key Concepts",
-                "📚 Visual Guide & Storybook (PDF)",
-                "📝 Exam Quiz",
-                "🤖 AI Tutor (Sanad)",
-                "🏆 Course Trophies",
-            ])
+            _tab_labels = [
+                "📖 Learn",
+                "✏️ Practice",
+                "🎨 Create",
+                "🤖 Sanad",
+                "📄 Document",
+            ]
         else:
-            tab_doc, tab_fiche, tab_schema, tab_notions, tab_simulation, tab_quiz, tab_tuteur, tab_trophies = st.tabs([
-                "📄 Le Document",
-                "⚡ Fiche Express",
-                "🧠 Carte Mentale",
-                "🎯 Notions & Acquis",
-                "📚 Guide Visuel & Album Illustré (PDF)",
-                "📝 Entraînement Examen",
-                "🤖 Tuteur Virtuel (Sanad)",
-                "🏆 Trophées du Cours",
-            ])
+            _tab_labels = [
+                "📖 Apprendre",
+                "✏️ S'entraîner",
+                "🎨 Créer",
+                "🤖 Sanad",
+                "📄 Document",
+            ]
+
+        tab_learn, tab_practice, tab_create, tab_tutor, tab_doc = st.tabs(_tab_labels)
+        # Plusieurs contenus existants sont regroupés dans le même onglet.
+        tab_fiche = tab_learn
+        tab_schema = tab_learn
+        tab_notions = tab_learn
+        tab_simulation = tab_create
+        tab_quiz = tab_practice
+        tab_trophies = tab_practice
+        tab_tuteur = tab_tutor
 
         with tab_doc:
             raw_fp = current_course.get("file_path")
@@ -4566,6 +4985,14 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     st.text(raw[:4000] + ("..." if len(raw) > 4000 else ""))
 
         with tab_fiche:
+            st.markdown(
+                "<div class='rtl-section-title'>⚡ بطاقة المراجعة السريعة</div>"
+                if is_ar else ("### ⚡ Revision Sheet" if is_en else "### ⚡ Fiche de révision express")
+            , unsafe_allow_html=True)
+            st.caption(
+                "ملخص مركّز وواضح مع القراءة الصوتية." if is_ar
+                else ("A clear, focused summary with audio narration." if is_en else "Un résumé clair et concentré, avec lecture audio.")
+            )
             fiche_md = current_course.get("summary_markdown")
             if not fiche_md:
                 btn_gen_fiche = "⚡ توليد بطاقة المراجعة المركزة بالذكاء الاصطناعي" if is_ar else ("⚡ Generate AI Revision Sheet" if is_en else "⚡ Générer la Fiche Express avec l'IA")
@@ -4905,6 +5332,10 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 st.rerun()
 
         with tab_simulation:
+            st.markdown(
+                "<div class='rtl-section-title'>🎨 إنشاء دليل أو قصة أو محاكاة</div>"
+                if is_ar else ("### 🎨 Create a Guide, Story or Simulation" if is_en else "### 🎨 Créer un guide, une histoire ou une simulation")
+            , unsafe_allow_html=True)
             course_id = current_course["id"]
             course_subj = current_course.get("subject", "")
             course_tit = current_course.get("title", "")
@@ -5255,6 +5686,14 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                                 st.error(f"Erreur : {e_alt}")
 
         with tab_quiz:
+            st.markdown(
+                "<div class='rtl-section-title'>✏️ التدريب والاختبار</div>"
+                if is_ar else ("### ✏️ Practice Quiz" if is_en else "### ✏️ Entraînement & quiz")
+            , unsafe_allow_html=True)
+            st.caption(
+                "أسئلة قصيرة مع تصحيح فوري ونتيجة." if is_ar
+                else ("Short questions with instant correction and a score." if is_en else "Des questions courtes, une correction immédiate et un score.")
+            )
 
             latest_quiz = get_latest_quiz(current_course["id"], user_id=active_user_id)
 
@@ -5771,6 +6210,10 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     st.rerun()
 
         with tab_trophies:
+            st.markdown(
+                "<div class='rtl-section-title'>🏆 مكافآت هذا الدرس</div>"
+                if is_ar else ("### 🏆 Course Rewards" if is_en else "### 🏆 Récompenses de ce cours")
+            , unsafe_allow_html=True)
             c_overview = get_course_trophies_overview(active_user_id, current_course["id"])
             c_unlocked = c_overview["unlocked_trophies"]
             c_total = c_overview["total_trophies"]
@@ -5902,6 +6345,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     done = 0
                     success_count = 0
                     dup_count = 0
+                    prepared_ids: List[tuple] = []
 
                     for f in uploaded_files:
                         file_bytes = f.read()
@@ -5909,18 +6353,51 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                             res = ingest_pdf_bytes(file_bytes, f.name, user_id=tid)
                             if res["status"] == "success":
                                 success_count += 1
+                                prepared_ids.append((res["course_id"], tid, res.get("title") or f.name))
                             else:
                                 dup_count += 1
                             done += 1
                             progress_bar.progress(done / total_ops)
 
-                    st.session_state["last_ingest_summary"] = f"✅ Bilan : {success_count} cours ajouté(s), {dup_count} doublon(s)."
+                    prep_errors = 0
+                    if prepared_ids and not is_global_admin_view:
+                        if not ai_ok:
+                            st.warning("Le cours est enregistré, mais le service IA n'est pas configuré : la préparation automatique est reportée.")
+                        else:
+                            st.markdown("#### ✨ Préparation automatique du cours")
+                            prep_bar = st.progress(0)
+                            prep_status = st.empty()
+                            total_courses = len(prepared_ids)
+                            for course_index, (new_course_id, target_uid, course_title) in enumerate(prepared_ids):
+                                def _prep_progress(step, total_steps, label, _ci=course_index, _cid=new_course_id, _title=course_title):
+                                    ratio = ((_ci + (step / total_steps if total_steps else 1.0)) / total_courses)
+                                    prep_bar.progress(min(1.0, ratio))
+                                    prep_status.caption(f"📚 {_title} — {label}")
+
+                                prep_res = prepare_course_core(
+                                    course_id=new_course_id,
+                                    user_id=target_uid,
+                                    progress_callback=_prep_progress,
+                                )
+                                prep_errors += len(prep_res.get("errors", []))
+                            prep_bar.progress(1.0)
+                            prep_status.success("✅ Fiche, carte mentale et quiz prêts. Ouverture du cours…")
+
+                    summary_txt = f"✅ Bilan : {success_count} cours ajouté(s), {dup_count} doublon(s)."
+                    if prepared_ids and not is_global_admin_view:
+                        if prep_errors:
+                            summary_txt += f" Préparation partielle ({prep_errors} élément(s) à relancer)."
+                        elif ai_ok:
+                            summary_txt += " Fiche, carte mentale et quiz générés automatiquement."
+                    st.session_state["last_ingest_summary"] = summary_txt
                     st.session_state["pdf_uploader_nonce"] = st.session_state.get("pdf_uploader_nonce", 0) + 1
                     if success_count > 0:
                         try:
                             auto_backup_on_change(logged_in_user_id)
                         except Exception as _e_bk_up:
                             logger.warning(f"Auto-backup post PDF ingest failed: {_e_bk_up}")
+                    if prepared_ids and not is_global_admin_view:
+                        st.session_state["_ea_pending_open_course"] = prepared_ids[0][0]
                     st.rerun()
 
         else:

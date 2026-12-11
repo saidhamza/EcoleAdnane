@@ -58,6 +58,7 @@ services/
   google_drive_manager.py # Sauvegarde automatique Google Drive
   voice_manager.py      # Edge TTS / gTTS, lecteurs audio serveur et client, micro
   story_engine.py       # Génération d'histoires illustrées + PDF + lecteur HTML
+  course_prep.py        # Préparation automatique après import : fiche, carte mentale, quiz
   explanatory_guide_engine.py # Guides visuels (slides, images, PDF, lecteur HTML)
   pdf_compiler.py       # Rendu HTML -> PDF via navigateur headless
 scripts/                # seed de démonstration, vocalisation de masse des cours arabes
@@ -191,6 +192,7 @@ Variables d'environnement importantes :
 - `tests/test_core.py` couvre : langues/classification, rôles et isolation, sauvegardes, OAuth, sessions, TTS, suppression de cours, mastery, trophées, migrations, Drive, redirection Cloud.
 - `tests/test_secret_protection.py` couvre : chiffrement au repos, migration des secrets en clair, absence de secrets dans les exports, absence de clé dans le HTML du micro, rédaction des logs.
 - `tests/test_approval.py` couvre : admin approuvé, nouvel élève en attente, validation/révocation, conservation des cours et migration des comptes existants.
+- `tests/test_course_prep.py` couvre la préparation automatique (fiche, carte mentale, quiz) et la tolérance aux échecs partiels.
 - Mocker les appels réseau (`requests`, `urllib`, SDK Gemini/OpenAI) ; les tests ne doivent pas consommer de clé API réelle.
 - Ajouter ou adapter un test pour chaque correction de logique métier, en particulier : isolation par utilisateur, migrations, restauration, prompts/langue.
 
