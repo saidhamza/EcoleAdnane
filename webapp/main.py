@@ -65,6 +65,7 @@ from models.database import (
     update_user_name,
 )
 from services.ai_engine import (
+    generate_course_animation_simulation,
     normalize_quiz_difficulty,
     socratic_tutor_response,
 )
@@ -890,6 +891,19 @@ def create_asset(request: Request, course_id: int, kind: str, background: Backgr
     return _flash_redirect(f"/courses/{course_id}?tab=create", message="Création lancée en arrière-plan. Vous serez averti dès que c'est prêt.")
 
 
+def _valid_simulation_html(html: str) -> bool:
+    if not html or len(html) < 1500:
+        return False
+    low = html.lower()
+    if "</html>" not in low:
+        return False
+    if low.count("<script") != low.count("</script>"):
+        return False
+    if 'data-scene="i"' in low:
+        return False
+    return True
+
+
 def _run_create(kind: str, course: Dict[str, Any], user_id: int, job_id: Optional[int] = None) -> None:
     if job_id:
         update_background_job(job_id, "running")
@@ -914,13 +928,22 @@ def _run_create(kind: str, course: Dict[str, Any], user_id: int, job_id: Optiona
                 user_id=user_id,
             )
         else:
-            simulation_html = generate_ai_simulation_html(
-                course,
-                get_course_mindmap(course["id"]) or course.get("mindmap_code") or "",
-                course.get("summary_markdown") or "",
-                get_latest_quiz(course["id"], user_id=user_id),
+            simulation_html = generate_course_animation_simulation(
+                course_text=text,
+                subject=course.get("subject") or "Général",
+                course_title=course.get("title") or "Cours",
+                language=course.get("language") or "fr",
                 user_id=user_id,
             )
+            if not _valid_simulation_html(simulation_html):
+                logger.warning("Simulation IA invalide pour le cours %s, repli sur le moteur structuré.", course["id"])
+                simulation_html = generate_ai_simulation_html(
+                    course,
+                    get_course_mindmap(course["id"]) or course.get("mindmap_code") or "",
+                    course.get("summary_markdown") or "",
+                    get_latest_quiz(course["id"], user_id=user_id),
+                    user_id=user_id,
+                )
             if not simulation_html or len(simulation_html) < 200:
                 raise RuntimeError("La simulation générée est incomplète.")
             save_course_animation(course["id"], simulation_html)

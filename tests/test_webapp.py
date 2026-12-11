@@ -332,16 +332,18 @@ class WebAppExtendedTests(unittest.TestCase):
     def test_create_simulation_is_persisted_and_notified(self):
         from unittest.mock import patch
 
-        response = _client(self.student_token).post(f"/courses/{self.course_id}/create/simulation")
+        fake = "<!doctype html><html><body><div id=\"sim-data\">ok</div><div class=\"quiz-q\"></div><script>document.body.dataset.ok='1';</script></body></html>" + ("x" * 1600)
+        with patch("webapp.main.generate_course_animation_simulation", return_value=fake):
+            response = _client(self.student_token).post(f"/courses/{self.course_id}/create/simulation")
         self.assertEqual(response.status_code, 303)
         stored = get_course_animation(self.course_id) or ""
         self.assertIn("<html", stored)
-        self.assertIn('id="sim-data"', stored)
+        self.assertIn("sim-data", stored)
         self.assertIn("quiz-q", stored)
         jobs = _client(self.student_token).get("/api/notifications").json()["jobs"]
         self.assertTrue(any(j["kind"] == "simulation" and j["status"] == "done" for j in jobs))
         create_page = _client(self.student_token).get(f"/courses/{self.course_id}?tab=create")
-        self.assertIn('title="Régénérer la simulation"', create_page.text)
+        self.assertIn("Régénérer", create_page.text)
         simulation = _client(self.student_token).get(f"/courses/{self.course_id}/simulation")
         self.assertEqual(simulation.status_code, 200)
         self.assertIn("no-store", simulation.headers.get("cache-control", ""))

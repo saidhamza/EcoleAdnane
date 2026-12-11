@@ -7,17 +7,23 @@
 <div class="create-grid">
   <div class="create-card">
     <span class="create-icon">📐</span><h3>Guide visuel</h3><p>Diapositives, schémas et PDF pédagogique.</p>
-    {% if guide_pdf %}<a class="btn btn-primary" href="{{ guide_pdf }}" target="_blank">Ouvrir le guide</a>{% endif %}
-    {% if not read_only %}<form method="post" action="{{ course_base }}/create/guide"><button class="btn btn-secondary {{ 'icon-only' if guide_pdf else '' }}" type="submit" title="{{ 'Régénérer le guide' if guide_pdf else 'Créer le guide' }}">{{ '🔄' if guide_pdf else 'Créer le guide' }}</button></form>{% endif %}
+    <div class="create-actions">
+      {% if guide_pdf %}<a class="btn btn-primary" href="{{ guide_pdf }}" target="_blank">Ouvrir le guide</a>{% endif %}
+      {% if not read_only %}<form method="post" action="{{ course_base }}/create/guide"><button class="btn btn-secondary" type="submit">{{ '🔄 Régénérer' if guide_pdf else 'Créer le guide' }}</button></form>{% endif %}
+    </div>
   </div>
   <div class="create-card">
     <span class="create-icon">🎨</span><h3>Album illustré</h3><p>Histoire à l'aquarelle avec narration et PDF.</p>
-    {% if story_pdf %}<a class="btn btn-primary" href="{{ story_pdf }}" target="_blank">Ouvrir l'album</a>{% endif %}
-    {% if not read_only %}<form method="post" action="{{ course_base }}/create/story"><button class="btn btn-secondary {{ 'icon-only' if story_pdf else '' }}" type="submit" title="{{ 'Régénérer l\'album' if story_pdf else 'Créer l\'album' }}">{{ '🔄' if story_pdf else 'Créer l\'album' }}</button></form>{% endif %}
+    <div class="create-actions">
+      {% if story_pdf %}<a class="btn btn-primary" href="{{ story_pdf }}" target="_blank">Ouvrir l'album</a>{% endif %}
+      {% if not read_only %}<form method="post" action="{{ course_base }}/create/story"><button class="btn btn-secondary" type="submit">{{ '🔄 Régénérer' if story_pdf else "Créer l'album" }}</button></form>{% endif %}
+    </div>
   </div>
   <div class="create-card">
     <span class="create-icon">🧪</span><h3>Simulation</h3><p>Expérience interactive pour comprendre en manipulant.</p>
-    {% if animation %}<a class="btn btn-primary" href="{{ course_base }}/simulation" target="_blank">Ouvrir la simulation</a>{% endif %}
-    {% if not read_only %}<form method="post" action="{{ course_base }}/create/simulation"><button class="btn btn-secondary {{ 'icon-only' if animation else '' }}" type="submit" title="{{ 'Régénérer la simulation' if animation else 'Créer la simulation' }}">{{ '🔄' if animation else 'Créer la simulation' }}</button></form>{% endif %}
+    <div class="create-actions">
+      {% if animation %}<a class="btn btn-primary" href="{{ course_base }}/simulation" target="_blank">Ouvrir la simulation</a>{% endif %}
+      {% if not read_only %}<form method="post" action="{{ course_base }}/create/simulation"><button class="btn btn-secondary" type="submit">{{ '🔄 Régénérer' if animation else 'Créer la simulation' }}</button></form>{% endif %}
+    </div>
   </div>
 </div>

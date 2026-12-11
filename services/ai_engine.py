@@ -249,7 +249,8 @@ def call_openrouter_chat_completion(
                 content = data["choices"][0].get("message", {}).get("content", "")
                 if content:
                     return content.strip()
-            raise RuntimeError("Réponse OpenRouter vide ou inattendue.")
+            finish = (data.get("choices") or [{}])[0].get("finish_reason") if data.get("choices") else None
+            raise RuntimeError(f"Réponse OpenRouter vide ou inattendue (finish={finish}, usage={data.get('usage')}).")
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
         logger.error(f"Erreur HTTP OpenRouter {e.code}: {redact_secrets(err_body)}")
@@ -2436,6 +2437,8 @@ RÈGLES D'EXÉCUTION :
 6. Le code doit être PRÊT À L'EMPLOI et s'exécuter directement dans un iframe Streamlit avec support du mode plein écran (window.toggleFullscreenOrNewTab()).
 7. SVG épuré et optimisé : Les illustrations vectorielles SVG doivent être propres, structurées et concises (formes géométriques bien agencées, <rect>, <circle>, <polygon>, <path> optimisés). INTERDICTION FORMELLE de boucles répétitives infinies de coordonnées SVG.
 8. IMPÉRATIF : Le document HTML DOIT ÊTRE COMPLET et se terminer impérativement par </html> sans être tronqué. Ne renvoie AUCUN commentaire avant ou après.
+9. ROBUSTESSE JAVASCRIPT : déclare toutes les fonctions avant de les appeler, vérifie que chaque élément existe avant de l'utiliser, initialise le code après DOMContentLoaded, n'utilise aucune variable non déclarée et aucune bibliothèque externe. Le code doit s'exécuter sans erreur console.
+10. SIMPLICITÉ : limite le JavaScript à environ 150 lignes, évite les animations complexes et les boucles infinies. Le contenu pédagogique et l'interaction fluide priment sur les effets visuels.
 """
 
     system_instruction = (
@@ -2459,6 +2462,7 @@ RÈGLES D'EXÉCUTION :
             ]
             raw_html = call_openrouter_chat_completion(
                 messages=messages,
+                model=os.getenv("OPENROUTER_SIMULATION_MODEL", "google/gemini-3.5-flash"),
                 api_key=openrouter_key,
                 temperature=0.3,
                 max_tokens=16000,
