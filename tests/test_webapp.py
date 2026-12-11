@@ -72,6 +72,9 @@ class WebAppTests(unittest.TestCase):
         css = client.get("/assets/app.css")
         self.assertEqual(css.status_code, 200)
         self.assertIn("--primary", css.text)
+        viewer_js = client.get("/assets/pdf-viewer.js")
+        self.assertEqual(viewer_js.status_code, 200)
+        self.assertIn("pdfjsLib", viewer_js.text)
 
     def test_pending_student_is_gated(self):
         student = create_or_get_google_user("web_pending@ecole.test", "Élève Attente")
@@ -363,7 +366,7 @@ class WebAppExtendedTests(unittest.TestCase):
         self.assertIn("Rendre global", learn.text)
         document = client.get(f"/admin/student/{self.student['id']}/courses/{self.course_id}?tab=document")
         self.assertEqual(document.status_code, 200)
-        self.assertIn("Texte extrait du cours", document.text)
+        self.assertIn("texte extrait du cours", document.text)
 
     def test_course_metadata_can_be_edited(self):
         client = _client(self.student_token)
@@ -398,7 +401,8 @@ class WebAppExtendedTests(unittest.TestCase):
         response = _client(self.student_token).get(f"/courses/{self.course_id}?tab=document")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Contenu d'histoire.", response.text)
-        self.assertIn("Lire le PDF", response.text)
+        self.assertIn("pdf-viewer", response.text)
+        self.assertIn("Télécharger", response.text)
 
     def test_concept_map_parser(self):
         from webapp.presenters import parse_concept_map

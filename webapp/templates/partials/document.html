@@ -1,10 +1,32 @@
-<div class="section-head"><div><span class="eyebrow">Cours original</span><h2>Réviser la source</h2></div><div class="pdf-actions"><a class="btn btn-primary" href="{{ course_base }}/pdf" target="_blank">👁️ Lire le PDF dans le navigateur</a><a class="btn btn-secondary" href="{{ course_base }}/pdf?download=1">📥 Télécharger le PDF</a></div></div>
-<p class="muted">Le PDF original reste accessible ci-dessous. Le texte extrait permet de relire le cours directement sur le site.</p>
-<iframe class="pdf-frame" src="{{ course_base }}/pdf" title="Document du cours"></iframe>
+<div class="section-head">
+  <div><span class="eyebrow">Cours original</span><h2>Réviser la source</h2></div>
+  <div class="pdf-actions">
+    <a class="btn btn-secondary" href="{{ course_base }}/pdf" target="_blank">Ouvrir dans un onglet</a>
+    <a class="btn btn-primary" href="{{ course_base }}/pdf?download=1">📥 Télécharger</a>
+  </div>
+</div>
+<p class="muted">Visionneuse intégrée : lisez le PDF original directement sur le site, sans téléchargement.</p>
+<div id="pdf-viewer" class="pdf-viewer" data-src="{{ course_base }}/pdf">
+  <div class="pdf-toolbar">
+    <div class="pdf-toolbar-group">
+      <button class="btn btn-small" type="button" data-pdf-prev>← Précédent</button>
+      <span class="pdf-page-label">Page 1</span>
+      <button class="btn btn-small" type="button" data-pdf-next>Suivant →</button>
+    </div>
+    <div class="pdf-toolbar-group">
+      <button class="btn btn-small" type="button" data-pdf-zoom="-0.2">−</button>
+      <span class="pdf-zoom-label">120%</span>
+      <button class="btn btn-small" type="button" data-pdf-zoom="0.2">+</button>
+      <span class="muted pdf-total"></span>
+    </div>
+  </div>
+  <div class="pdf-status">Chargement de la visionneuse…</div>
+  <div class="pdf-stage"></div>
+  <noscript><a href="{{ course_base }}/pdf">Ouvrir le PDF</a></noscript>
+</div>
 {% if course.raw_text %}
-<h2 class="section-title">📝 Texte extrait du cours</h2>
-<details class="card source-details" open>
-  <summary><strong>Afficher / masquer le texte du cours</strong><span class="muted"> · {{ course.raw_text|length }} caractères</span></summary>
+<details class="card source-details">
+  <summary><strong>Voir le texte extrait du cours</strong><span class="muted"> · {{ course.raw_text|length }} caractères</span></summary>
   <div class="source-text {{ 'rtl' if course.language == 'ar' }}" dir="{{ 'rtl' if course.language == 'ar' else 'ltr' }}">{{ course.raw_text|nl2br|safe }}</div>
 </details>
 {% endif %}
