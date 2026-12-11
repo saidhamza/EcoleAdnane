@@ -670,7 +670,7 @@ def admin_student_course_simulation(request: Request, student_id: int, course_id
     course = get_course_by_id(course_id, user_id=student_id)
     if not course:
         return RedirectResponse(f"/admin/student/{student_id}/courses", status_code=303)
-    return HTMLResponse(get_course_animation(course_id) or "")
+    return HTMLResponse(get_course_animation(course_id) or "", headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.post("/admin/courses/{course_id}/make-global")
@@ -942,7 +942,7 @@ def course_simulation(request: Request, course_id: int):
     if not course:
         return RedirectResponse("/courses", status_code=303)
     html = get_course_animation(course_id) or ""
-    return HTMLResponse(html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/api/notifications")

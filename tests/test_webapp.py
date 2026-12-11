@@ -340,6 +340,11 @@ class WebAppExtendedTests(unittest.TestCase):
         self.assertIn("quiz-q", stored)
         jobs = _client(self.student_token).get("/api/notifications").json()["jobs"]
         self.assertTrue(any(j["kind"] == "simulation" and j["status"] == "done" for j in jobs))
+        create_page = _client(self.student_token).get(f"/courses/{self.course_id}?tab=create")
+        self.assertIn("Régénérer la simulation", create_page.text)
+        simulation = _client(self.student_token).get(f"/courses/{self.course_id}/simulation")
+        self.assertEqual(simulation.status_code, 200)
+        self.assertIn("no-store", simulation.headers.get("cache-control", ""))
 
     def test_dashboard_remembers_last_visited_course(self):
         second_id = save_course(
