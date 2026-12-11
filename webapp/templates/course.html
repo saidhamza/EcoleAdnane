@@ -11,6 +11,11 @@
   <div class="course-head-actions">
     <a class="btn btn-ghost" href="{{ course_base }}/pdf" target="_blank">👁️ Cours original</a>
     {% if not read_only %}<a class="btn btn-secondary" href="/courses/{{ course.id }}/edit">⚙️ Modifier</a>{% endif %}
+    {% if user.role == 'admin' and course.user_id %}
+    <form method="post" action="/admin/courses/{{ course.id }}/make-global" onsubmit="return confirm('Rendre ce cours visible par tous les élèves ? La fiche, la carte et le quiz seront partagés.')">
+      <button class="btn btn-secondary" type="submit">🌍 Rendre global</button>
+    </form>
+    {% elif not course.user_id %}<span class="badge global-badge">🌍 Cours global partagé</span>{% endif %}
   </div>
 </div>
 

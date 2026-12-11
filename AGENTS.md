@@ -60,6 +60,7 @@ services/
   voice_manager.py      # Edge TTS / gTTS, lecteurs audio serveur et client, micro
   story_engine.py       # Génération d'histoires illustrées + PDF + lecteur HTML
   course_prep.py        # Préparation automatique après import : fiche, carte mentale, quiz
+  course_sharing.py     # Promotion admin d'un cours personnel en cours global partagé
   explanatory_guide_engine.py # Guides visuels (slides, images, PDF, lecteur HTML)
   pdf_compiler.py       # Rendu HTML -> PDF via navigateur headless
 scripts/                # seed de démonstration, vocalisation de masse des cours arabes
@@ -196,6 +197,7 @@ Variables d'environnement importantes :
 - `tests/test_webapp.py` couvre l'authentification, l'onboarding, les cours, quiz, tuteur, admin, la vue élève côté admin et le cours original.
 - `webapp/presenters.py` transforme la carte mentale Markdown en carte de notions lisible (sections et fiches).
 - `tests/test_course_prep.py` couvre la préparation automatique (fiche, carte mentale, quiz) et la tolérance aux échecs partiels.
+- `tests/test_course_sharing.py` couvre la promotion d'un cours personnel en cours global et le partage du quiz.
 - Mocker les appels réseau (`requests`, `urllib`, SDK Gemini/OpenAI) ; les tests ne doivent pas consommer de clé API réelle.
 - Ajouter ou adapter un test pour chaque correction de logique métier, en particulier : isolation par utilisateur, migrations, restauration, prompts/langue.
 

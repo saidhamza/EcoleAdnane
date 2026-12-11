@@ -60,6 +60,7 @@ from services.ai_engine import (
 )
 from services.config_manager import get_openrouter_api_key, get_openrouter_model
 from services.course_prep import prepare_course_core
+from services.course_sharing import promote_course_to_global
 from services.downloader import ingest_pdf_bytes
 from services.pdf_parser import ALL_SUBJECTS
 
@@ -515,6 +516,18 @@ def admin_student_course_simulation(request: Request, student_id: int, course_id
     return HTMLResponse(get_course_animation(course_id) or "")
 
 
+@app.post("/admin/courses/{course_id}/make-global")
+def admin_make_course_global(request: Request, course_id: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    ok, message, owner_id = promote_course_to_global(course_id, user["id"])
+    target = f"/admin/student/{owner_id}/courses" if owner_id else "/courses"
+    if ok:
+        return _flash_redirect(target, message=message)
+    return _flash_redirect(target, error=message)
+
+
 @app.get("/courses/{course_id}/edit", response_class=HTMLResponse)
 def edit_course_page(request: Request, course_id: int):
     user, redirect = _gate(request)
@@ -604,11 +617,12 @@ def generate_quiz_route(course_id: int, request: Request, background: Background
         return RedirectResponse("/courses", status_code=303)
     if not get_openrouter_api_key():
         return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Le service IA n'est pas configuré.")
-    background.add_task(_run_quiz, course_id, user["id"], course)
-    return _flash_redirect(f"/courses/{course_id}?tab=practice", message="Nouveau quiz en préparation.")
+    quiz_owner_id = course.get("user_id")
+    background.add_task(_run_quiz, course_id, quiz_owner_id, course)
+    return _flash_redirect(f"/courses/{course_id}?tab=practice", message="Nouveau quiz partagé en préparation." if quiz_owner_id is None else "Nouveau quiz en préparation.")
 
 
-def _run_quiz(course_id: int, user_id: int, course: Dict[str, Any]) -> None:
+def _run_quiz(course_id: int, user_id: Optional[int], course: Dict[str, Any]) -> None:
     try:
         questions = generate_quiz(
             raw_text=course.get("raw_text") or "",

@@ -322,6 +322,7 @@ class WebAppExtendedTests(unittest.TestCase):
         self.assertEqual(learn.status_code, 200)
         self.assertIn("Carte des notions", learn.text)
         self.assertIn("Notion A", learn.text)
+        self.assertIn("Rendre global", learn.text)
         document = client.get(f"/admin/student/{self.student['id']}/courses/{self.course_id}?tab=document")
         self.assertEqual(document.status_code, 200)
         self.assertIn("Texte extrait du cours", document.text)

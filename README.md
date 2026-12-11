@@ -31,6 +31,7 @@ Application web directe propulsée par **FastAPI**, **Jinja/HTML/CSS**, **SQLite
   - Le cours original est consultable sur le site (PDF + texte extrait).
   - Carte des notions interactive sous forme de fiches classées par thème, avec recherche.
   - L'administrateur peut ouvrir l'espace d'un élève en lecture seule.
+  - Depuis ce cours, l'admin peut le rendre global : PDF, fiche, carte, quiz et supports sont alors partagés.
 - **Inscriptions contrôlées :**
   - À la première connexion, l'élève renseigne son prénom, son âge et son niveau scolaire.
   - Le premier compte devient administrateur ; les nouveaux élèves restent en attente jusqu'à validation par l'administrateur.
