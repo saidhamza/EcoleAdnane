@@ -48,6 +48,7 @@ from models.database import (
     save_quiz_attempt,
     set_user_approved_status,
     set_user_blocked_status,
+    update_course_metadata,
     update_user_age,
     update_user_level,
     update_user_name,
@@ -60,6 +61,17 @@ from services.ai_engine import (
 from services.config_manager import get_openrouter_api_key, get_openrouter_model
 from services.course_prep import prepare_course_core
 from services.downloader import ingest_pdf_bytes
+from services.pdf_parser import ALL_SUBJECTS
+
+COURSE_SUBJECT_OPTIONS = sorted(set(ALL_SUBJECTS) | {
+    "Histoire-Géographie", "Histoire", "Géographie", "Éducation Civique",
+    "Informatique", "Philosophie", "English", "Sciences",
+})
+
+
+def _subject_options(course: Optional[Dict[str, Any]] = None) -> List[str]:
+    current = (course or {}).get("subject")
+    return list(dict.fromkeys([current, *COURSE_SUBJECT_OPTIONS])) if current else COURSE_SUBJECT_OPTIONS
 from services.explanatory_guide_engine import generate_complete_explanatory_guide
 from services.story_engine import generate_complete_story_and_pdf
 from webapp.presenters import parse_concept_map
@@ -442,6 +454,8 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
         prep_error=prep_error,
         concept_map=parse_concept_map(mindmap or ""),
         course_base=f"/courses/{course_id}",
+        text_unavailable=not bool((course.get("raw_text") or "").strip()),
+        subjects=_subject_options(course),
         view_as=None,
         profile=user,
         read_only=False,
@@ -479,6 +493,8 @@ def admin_student_course(request: Request, student_id: int, course_id: int):
         prep_error="",
         concept_map=parse_concept_map(mindmap or ""),
         course_base=f"/admin/student/{student_id}/courses/{course_id}",
+        text_unavailable=not bool((course.get("raw_text") or "").strip()),
+        subjects=_subject_options(course),
         view_as=student,
         profile=student,
         read_only=True,
@@ -496,6 +512,35 @@ def admin_student_course_simulation(request: Request, student_id: int, course_id
     if not course:
         return RedirectResponse(f"/admin/student/{student_id}/courses", status_code=303)
     return HTMLResponse(get_course_animation(course_id) or "")
+
+
+@app.get("/courses/{course_id}/edit", response_class=HTMLResponse)
+def edit_course_page(request: Request, course_id: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return _render(request, "error.html", user, status_code=404, title="Cours introuvable", detail="Ce cours ne peut pas être modifié depuis votre compte.")
+    return _render(request, "course_edit.html", user, course=course, subjects=_subject_options(course), page="courses")
+
+
+@app.post("/courses/{course_id}/edit")
+async def edit_course_submit(request: Request, course_id: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    form = await request.form()
+    title = str(form.get("title", "")).strip()
+    subject = str(form.get("subject", "")).strip()
+    language = str(form.get("language", "")).strip()
+    if len(title) < 2 or not subject or language not in {"fr", "ar", "en"}:
+        return _flash_redirect(f"/courses/{course_id}/edit", error="Titre, catégorie et langue sont obligatoires.")
+    update_course_metadata(course_id, title, subject, language, user_id=user["id"])
+    return _flash_redirect(f"/courses/{course_id}", message="Métadonnées du cours mises à jour.")
 
 
 @app.get("/admin/student/{student_id}/courses/{course_id}/pdf")
@@ -520,7 +565,9 @@ def admin_student_course_pdf(request: Request, student_id: int, course_id: int, 
 def _run_prep(course_id: int, user_id: Optional[int]) -> None:
     key = (course_id, user_id)
     try:
-        prepare_course_core(course_id, user_id)
+        prep_result = prepare_course_core(course_id, user_id)
+        if prep_result.get("errors"):
+            TASK_ERRORS[f"prep:{course_id}"] = " ".join(str(x) for x in prep_result["errors"])[:500]
     except Exception as e:
         TASK_ERRORS[f"prep:{course_id}"] = str(e)
     finally:

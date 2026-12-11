@@ -2,6 +2,11 @@
 <article class="prose {{ 'rtl' if course.language == 'ar' }}" dir="{{ 'rtl' if course.language == 'ar' else 'ltr' }}">
   {{ course.summary_markdown|md|safe }}
 </article>
+{% elif text_unavailable %}
+<div class="empty-card"><h3>Texte du cours indisponible</h3><p>Le PDF ne contient pas de texte extractible. Le cours original reste consultable dans l'onglet Document.</p></div>
+{% elif prep_error %}
+<div class="alert error">La préparation a échoué : {{ prep_error }}</div>
+<form method="post" action="{{ course_base }}/refresh"><button class="btn btn-secondary" type="submit">Relancer la préparation</button></form>
 {% else %}
 <div class="empty-card"><h3>Fiche en préparation</h3><p>La fiche sera disponible dès que la préparation automatique sera terminée.</p></div>
 {% endif %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Modifier {{ course.title }}{% endblock %}
+{% block content %}
+<section class="narrow">
+  <a class="link back" href="/courses/{{ course.id }}">← Retour au cours</a>
+  <span class="eyebrow">Métadonnées</span>
+  <h1>Modifier le cours</h1>
+  <form class="card form-card" method="post" action="/courses/{{ course.id }}/edit">
+    <label>Nom du cours<input name="title" value="{{ course.title }}" minlength="2" required></label>
+    <label>Catégorie / matière
+      <select name="subject" required>
+        {% for s in subjects %}<option value="{{ s }}" {{ 'selected' if s == course.subject }}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Langue du cours
+      <select name="language" required>
+        <option value="fr" {{ 'selected' if course.language == 'fr' }}>Français</option>
+        <option value="ar" {{ 'selected' if course.language == 'ar' }}>Arabe</option>
+        <option value="en" {{ 'selected' if course.language == 'en' }}>Anglais</option>
+      </select>
+    </label>
+    <div class="alert warning">Si vous changez la langue, pensez à relancer la fiche et le quiz depuis le cours.</div>
+    <button class="btn btn-primary" type="submit">Enregistrer les modifications</button>
+  </form>
+</section>
+{% endblock %}

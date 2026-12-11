@@ -326,6 +326,35 @@ class WebAppExtendedTests(unittest.TestCase):
         self.assertEqual(document.status_code, 200)
         self.assertIn("Texte extrait du cours", document.text)
 
+    def test_course_metadata_can_be_edited(self):
+        client = _client(self.student_token)
+        page = client.get(f"/courses/{self.course_id}/edit")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Modifier le cours", page.text)
+        posted = client.post(
+            f"/courses/{self.course_id}/edit",
+            data={"title": "Nouveau titre", "subject": "Français", "language": "ar"},
+        )
+        self.assertEqual(posted.status_code, 303)
+        from models.database import get_course_by_id
+        course = get_course_by_id(self.course_id, user_id=self.student["id"])
+        self.assertEqual(course["title"], "Nouveau titre")
+        self.assertEqual(course["subject"], "Français")
+        self.assertEqual(course["language"], "ar")
+
+    def test_metadata_edit_rejects_other_student(self):
+        other = create_or_get_google_user("web_edit_other@ecole.test", "Autre Élève")
+        complete_user_onboarding(other["id"], "Autre Élève", 14, "3AC")
+        set_user_approved_status(other["id"], True, requesting_admin_id=self.admin["id"])
+        other_token = create_user_session(other["id"])
+        response = _client(other_token).get(f"/courses/{self.course_id}/edit")
+        self.assertEqual(response.status_code, 404)
+
+    def test_math_is_rendered_with_katex(self):
+        page = _client(self.student_token).get(f"/courses/{self.course_id}?tab=learn")
+        self.assertIn("renderMathInElement", page.text)
+        self.assertIn("katex", page.text)
+
     def test_original_course_text_is_available_on_site(self):
         response = _client(self.student_token).get(f"/courses/{self.course_id}?tab=document")
         self.assertEqual(response.status_code, 200)

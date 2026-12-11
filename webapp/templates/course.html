@@ -10,6 +10,7 @@
   </div>
   <div class="course-head-actions">
     <a class="btn btn-ghost" href="{{ course_base }}/pdf" target="_blank">👁️ Cours original</a>
+    {% if not read_only %}<a class="btn btn-secondary" href="/courses/{{ course.id }}/edit">⚙️ Modifier</a>{% endif %}
   </div>
 </div>
 
