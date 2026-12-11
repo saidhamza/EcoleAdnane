@@ -59,6 +59,7 @@ __all__ = [
     "create_background_job",
     "update_background_job",
     "get_unnotified_jobs",
+    "get_active_jobs",
     "acknowledge_jobs",
     "recover_interrupted_jobs",
     "add_chat_message",
@@ -2428,6 +2429,21 @@ def update_background_job(job_id: int, status: str, message: str = "") -> None:
                 "UPDATE background_jobs SET status = ?, message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (status, message[:1000], job_id),
             )
+    finally:
+        conn.close()
+
+
+def get_active_jobs(user_id: int, course_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Retourne les générations en cours pour un utilisateur (et éventuellement un cours)."""
+    conn = get_connection()
+    try:
+        query = "SELECT id, course_id, kind, label, status FROM background_jobs WHERE user_id = ? AND status IN ('pending', 'running')"
+        params: List[Any] = [user_id]
+        if course_id is not None:
+            query += " AND course_id = ?"
+            params.append(course_id)
+        query += " ORDER BY id ASC"
+        return [dict(r) for r in conn.execute(query, params).fetchall()]
     finally:
         conn.close()
 

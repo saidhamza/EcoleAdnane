@@ -1,5 +1,9 @@
 <div class="section-head"><div><span class="eyebrow">Atelier</span><h2>Créer un support</h2></div></div>
-<p class="muted">Les supports lourds sont générés en arrière-plan. Actualisez la page après quelques instants.</p>
+{% if create_in_progress %}
+<div class="preparing-card"><div class="spinner"></div><div><strong>Création en cours…</strong><p>Le support est généré en arrière-plan. La page s'actualisera automatiquement et vous recevrez une notification.</p></div></div>
+{% else %}
+<p class="muted">Les supports lourds sont générés en arrière-plan ; vous serez averti dès qu'ils sont prêts.</p>
+{% endif %}
 <div class="create-grid">
   <div class="create-card">
     <span class="create-icon">📐</span><h3>Guide visuel</h3><p>Diapositives, schémas et PDF pédagogique.</p>

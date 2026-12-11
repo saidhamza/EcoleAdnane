@@ -26,6 +26,7 @@ from models.database import (
     delete_user_account,
     delete_user_session,
     get_chat_history,
+    get_active_jobs,
     get_attempted_quiz_levels,
     get_unnotified_jobs,
     get_course_animation,
@@ -43,6 +44,7 @@ from models.database import (
     get_student_trophies_by_course,
     get_user_badges,
     get_user_by_id,
+    get_user_setting,
     get_user_from_session_token,
     init_db,
     list_courses,
@@ -54,6 +56,7 @@ from models.database import (
     save_quiz_attempt,
     set_user_approved_status,
     set_user_blocked_status,
+    set_user_setting,
     update_background_job,
     update_course_metadata,
     update_user_age,
@@ -381,10 +384,20 @@ def dashboard_page(request: Request, user: Dict[str, Any], view_as: Optional[Dic
     cycle = get_pedagogical_cycle(profile.get("age"), level=profile.get("level"))
     course_progress = study.get("courses", {})
     continue_course = courses[0] if courses else None
+    last_saved = None
+    try:
+        last_saved = int(get_user_setting(profile["id"], "LAST_COURSE_ID") or 0)
+    except (TypeError, ValueError):
+        last_saved = None
     for c in courses:
-        if study.get("last_course_id") == c["id"]:
+        if last_saved and c["id"] == last_saved:
             continue_course = c
             break
+    else:
+        for c in courses:
+            if study.get("last_course_id") == c["id"]:
+                continue_course = c
+                break
     return _render(
         request,
         "dashboard.html",
@@ -475,6 +488,10 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
     course = get_course_by_id(course_id, user_id=user["id"])
     if not course:
         return _render(request, "error.html", user, status_code=404, title="Cours introuvable", detail="Ce cours n'existe pas ou ne vous appartient pas.")
+    try:
+        set_user_setting(user["id"], "LAST_COURSE_ID", str(course_id))
+    except Exception:
+        pass
     tab = request.query_params.get("tab", "learn")
     if tab not in {"learn", "practice", "create", "tutor", "document"}:
         tab = "learn"
@@ -534,6 +551,7 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
         quiz_counts=quiz_counts,
         selected_level=selected_level,
         learning_plan=learning_plan,
+        create_in_progress=bool(get_active_jobs(user["id"], course_id)),
         mastery=get_student_concept_mastery(user["id"], course_id),
         chat=chat_history,
         guide_pdf=guide_pdf,
@@ -607,6 +625,7 @@ def admin_student_course(request: Request, student_id: int, course_id: int):
         quiz_counts=admin_counts,
         selected_level=admin_level,
         learning_plan=admin_plan,
+        create_in_progress=bool(get_active_jobs(student["id"], course_id)),
         mastery=get_student_concept_mastery(student["id"], course_id),
         chat=admin_chat,
         guide_pdf=admin_guide,

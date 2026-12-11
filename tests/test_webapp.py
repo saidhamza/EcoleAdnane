@@ -303,6 +303,29 @@ class WebAppExtendedTests(unittest.TestCase):
         jobs = _client(self.student_token).get("/api/notifications").json()["jobs"]
         self.assertTrue(any(j["kind"] == "simulation" and j["status"] == "done" for j in jobs))
 
+    def test_dashboard_remembers_last_visited_course(self):
+        second_id = save_course(
+            title="Dernier cours visité",
+            subject="Mathématiques",
+            language="fr",
+            file_path="/tmp/webapp_last.pdf",
+            file_hash="webapp_hash_last",
+            file_name="last.pdf",
+            raw_text="Dernier cours",
+            user_id=self.student["id"],
+        )
+        client = _client(self.student_token)
+        self.assertEqual(client.get(f"/courses/{second_id}").status_code, 200)
+        dashboard = client.get("/")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn("Dernier cours visité", dashboard.text)
+
+    def test_create_progress_is_visible(self):
+        create_background_job(self.student["id"], self.course_id, "guide", "Guide en cours", f"/courses/{self.course_id}")
+        page = _client(self.student_token).get(f"/courses/{self.course_id}?tab=create")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Création en cours", page.text)
+
     def test_quiz_mode_chooser_and_filter(self):
         save_quiz(
             self.course_id,
