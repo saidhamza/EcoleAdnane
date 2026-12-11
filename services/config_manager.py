@@ -331,10 +331,23 @@ def delete_openrouter_api_key() -> None:
     logger.warning("delete_openrouter_api_key ignoré : modifiez OPENROUTER_API_KEY dans l'environnement serveur.")
 
 
+DECOMMISSIONED_OPENROUTER_MODELS = {
+    "google/gemini-2.5-flash",
+    "google/gemini-2.0-flash-001",
+    "google/gemini-2.0-flash",
+}
+DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4-flash"
+
+
 def get_openrouter_model() -> str:
-    """Retourne le modèle OpenRouter configuré ou le modèle recommandé par défaut."""
+    """Retourne le modèle OpenRouter configuré, en remplaçant les modèles retirés du catalogue."""
     val = get_config_value("OPENROUTER_MODEL")
-    return val if val and val.strip() else "deepseek/deepseek-v4-flash"
+    clean = val.strip() if val and val.strip() else ""
+    if not clean or clean in DECOMMISSIONED_OPENROUTER_MODELS:
+        if clean:
+            logger.warning("Modèle OpenRouter retiré (%s) : bascule sur %s.", clean, DEFAULT_OPENROUTER_MODEL)
+        return DEFAULT_OPENROUTER_MODEL
+    return clean
 
 
 def get_openrouter_image_model() -> str:

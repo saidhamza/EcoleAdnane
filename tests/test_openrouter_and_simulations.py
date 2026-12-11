@@ -138,6 +138,11 @@ class OpenRouterAndSimulationsTests(unittest.TestCase):
         self.assertEqual(res["provider"], "openrouter")
         self.assertEqual(res["model"], "meta-llama/llama-3.3-70b-instruct")
 
+    def test_decommissioned_openrouter_model_falls_back(self):
+        from services.config_manager import get_openrouter_model
+        with patch("services.config_manager.get_config_value", return_value="google/gemini-2.5-flash"):
+            self.assertEqual(get_openrouter_model(), "deepseek/deepseek-v4-flash")
+
     def test_openrouter_model_config(self):
         default_model = get_openrouter_model()
         self.assertTrue(bool(default_model))

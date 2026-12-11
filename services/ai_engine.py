@@ -252,6 +252,17 @@ def call_openrouter_chat_completion(
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
         logger.error(f"Erreur HTTP OpenRouter {e.code}: {redact_secrets(err_body)}")
+        # Un modèle retiré du catalogue ne doit pas bloquer toute l'application.
+        if e.code == 404 and "no longer available" in err_body.lower() and target_model != "deepseek/deepseek-v4-flash":
+            logger.warning("Modèle %s retiré d'OpenRouter, nouvel essai avec deepseek/deepseek-v4-flash.", target_model)
+            return call_openrouter_chat_completion(
+                messages=messages,
+                model="deepseek/deepseek-v4-flash",
+                api_key=key,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+            )
         raise RuntimeError(f"Erreur OpenRouter ({e.code}): {redact_secrets(err_body)}")
     except Exception as e:
         logger.error(f"Erreur OpenRouter: {redact_secrets(e)}")
