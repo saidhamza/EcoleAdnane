@@ -5,7 +5,7 @@
   <div>
     <a class="link back" href="{{ '/admin/student/' ~ view_as.id ~ '/courses' if view_as else '/courses' }}">← {{ 'Retour à l\'élève' if view_as else 'Mes cours' }}</a>
     <div class="course-top"><span class="badge">{{ course.subject }}</span><span class="lang">{{ course.language|upper }}</span></div>
-    <h1>{{ course.title }}</h1>
+    <h1 class="{{ 'arabic-title' if course.language == 'ar' }}">{{ course.title }}</h1>
     <p class="muted">{{ 'Préparation automatique en cours…' if preparing else 'Fiche, carte mentale et quiz prêts.' }}</p>
   </div>
   <div class="course-head-actions">

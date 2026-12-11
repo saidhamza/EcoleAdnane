@@ -74,6 +74,8 @@ from services.course_sharing import promote_course_to_global
 from services.downloader import ingest_pdf_bytes
 from services.pdf_parser import ALL_SUBJECTS
 
+AVATAR_CHOICES = ["🦁", "🐯", "🦊", "🐼", "🐬", "🚀", "🎓", "🧑‍🚀", "🧕", "👦", "👧", "🌟", "🐧", "🦅"]
+
 COURSE_SUBJECT_OPTIONS = sorted(set(ALL_SUBJECTS) | {
     "Histoire-Géographie", "Histoire", "Géographie", "Éducation Civique",
     "Informatique", "Philosophie", "English", "Sciences",
@@ -244,10 +246,21 @@ def if_blocked(user: Dict[str, Any]) -> bool:
     return int(user.get("is_blocked", 0) or 0) == 1
 
 
+def _avatar_value(user: Optional[Dict[str, Any]]) -> str:
+    if not user:
+        return "👤"
+    try:
+        saved = (get_user_setting(user["id"], "AVATAR_EMOJI") or "").strip()
+    except Exception:
+        saved = ""
+    return saved if saved in AVATAR_CHOICES else (str(user.get("name") or "E")[:1].upper())
+
+
 def _context(request: Request, user: Optional[Dict[str, Any]], **kwargs) -> Dict[str, Any]:
     return {
         "request": request,
         "user": user,
+        "user_avatar": _avatar_value(user),
         "msg": request.query_params.get("msg", ""),
         "err": request.query_params.get("err", ""),
         "ai_ready": bool(get_openrouter_api_key()),
@@ -567,6 +580,7 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
         subjects=_subject_options(course),
         view_as=None,
         profile=user,
+        profile_avatar=_avatar_value(user),
         read_only=False,
         page="courses",
     )
@@ -641,6 +655,7 @@ def admin_student_course(request: Request, student_id: int, course_id: int):
         subjects=_subject_options(course),
         view_as=student,
         profile=student,
+        profile_avatar=_avatar_value(student),
         read_only=True,
         page="admin",
     )
@@ -1013,7 +1028,16 @@ def settings_page(request: Request):
     user, redirect = _gate(request)
     if redirect:
         return redirect
-    return _render(request, "settings.html", user, page="settings", model=get_openrouter_model(), levels=MOROCCAN_SCHOOL_LEVELS)
+    return _render(
+        request,
+        "settings.html",
+        user,
+        page="settings",
+        model=get_openrouter_model(),
+        levels=MOROCCAN_SCHOOL_LEVELS,
+        avatar_choices=AVATAR_CHOICES,
+        user_avatar=_avatar_value(user),
+    )
 
 
 @app.post("/settings")
@@ -1023,6 +1047,9 @@ async def settings_save(request: Request):
         return redirect
     form = await request.form()
     errors = []
+    avatar_value = str(form.get("avatar", "")).strip()
+    if avatar_value and avatar_value not in AVATAR_CHOICES:
+        errors.append("Avatar invalide.")
     try:
         age_value = int(form.get("age", 14) or 14)
     except (TypeError, ValueError):
@@ -1040,6 +1067,11 @@ async def settings_save(request: Request):
             errors.append(f"{label} : {e}")
     if errors:
         return _flash_redirect("/settings", error=" ".join(errors))
+    if avatar_value:
+        try:
+            set_user_setting(user["id"], "AVATAR_EMOJI", avatar_value)
+        except Exception:
+            pass
     return _flash_redirect("/settings", message="Profil mis à jour.")
 
 

@@ -1,10 +1,12 @@
-<div class="sanad-top">
+<div class="sanad-top" data-lang="{{ course.language }}" data-course-id="{{ course.id }}">
   <div class="sanad-avatar small">🤖</div>
   <div>
     <strong>Sanad</strong>
     <small>Tuteur socratique · {{ course.subject }} · réponses audio</small>
   </div>
-  <span class="sanad-online">En ligne</span>
+  <label class="auto-tts" title="Lire automatiquement les réponses">
+    <input type="checkbox" id="sanad-auto-tts"> <span>Lecture auto</span>
+  </label>
 </div>
 
 {% if not chat %}
@@ -21,12 +23,12 @@
 <div class="chat sanad-chat" id="sanad-chat">
   {% for m in chat %}
   <div class="bubble-row {{ m.role }}">
-    <div class="chat-avatar">{{ '🤖' if m.role=='assistant' else profile.name[0]|upper }}</div>
-    <div class="bubble {{ m.role }}">
+    <div class="chat-avatar">{{ '🤖' if m.role=='assistant' else profile_avatar }}</div>
+    <div class="bubble {{ m.role }}" data-msg-key="{{ loop.index0 }}" data-role="{{ m.role }}">
       <div class="bubble-role">{{ 'Sanad' if m.role=='assistant' else 'Toi' }}</div>
       <div class="bubble-content">{{ m.content|md|safe if m.role=='assistant' else m.content|nl2br|safe }}</div>
       {% if m.role=='assistant' %}
-      <button class="audio-btn" type="button" data-audio-src="{{ course_base }}/tts/{{ loop.index0 }}">🔊 Écouter</button>
+      <button class="audio-btn" type="button" data-audio-src="{{ course_base }}/tts/{{ loop.index0 }}" data-msg-key="{{ loop.index0 }}">🔊 Écouter</button>
       {% endif %}
     </div>
   </div>

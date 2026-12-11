@@ -8,7 +8,7 @@
     <span class="badge">{{ c.subject }}</span>
     <span class="lang">{{ c.language|upper }}{% if not c.user_id %} · 🌍{% endif %}</span>
   </div>
-  <h3>{{ c.title }}</h3>
+  <h3 class="{{ 'arabic-title' if c.language == 'ar' }}">{{ c.title }}</h3>
   <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
   <div class="progress"><span style="width: {{ p.best or 0 }}%"></span></div>
 </a>

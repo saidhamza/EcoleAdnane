@@ -7,6 +7,11 @@
   <form class="card form-card" method="post" action="/settings">
     <h2>Profil</h2>
     <label>Nom d'affichage<input name="name" value="{{ user.name }}" required></label>
+    <label>Mon avatar
+      <select name="avatar" class="avatar-select">
+        {% for a in avatar_choices %}<option value="{{ a }}" {{ 'selected' if a == user_avatar }}>{{ a }}</option>{% endfor %}
+      </select>
+    </label>
     <div class="form-row">
       <label>Âge<input type="number" name="age" value="{{ user.age or 14 }}" min="5" max="100" required></label>
       <label>Niveau

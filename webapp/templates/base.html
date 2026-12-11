@@ -27,7 +27,7 @@
   <div class="topbar-actions">
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="Changer de thème">☀️</button>
     <a class="user-chip" href="/settings" title="Réglages">
-      <span class="avatar">{{ (user.name or 'E')[0]|upper }}</span>
+      <span class="avatar">{{ user_avatar }}</span>
       <span class="user-meta"><strong>{{ user.name }}</strong><small>{{ 'Administrateur' if user.role=='admin' else 'Élève' }}</small></span>
     </a>
     <a class="icon-btn" href="/logout" title="Déconnexion">⏻</a>

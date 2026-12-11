@@ -34,7 +34,7 @@
   <div class="continue-icon">📖</div>
   <div>
     <span class="eyebrow">{{ continue_course.subject }}</span>
-    <h3>{{ continue_course.title }}</h3>
+    <h3 class="{{ 'arabic-title' if continue_course.language == 'ar' }}">{{ continue_course.title }}</h3>
     <p class="muted">Meilleur score : <strong>{{ course_progress.get(continue_course.id, {}).get('best', 0) }}%</strong></p>
   </div>
   <a class="btn btn-primary" href="{{ '/admin/student/' ~ view_as.id ~ '/courses/' ~ continue_course.id if view_as else '/courses/' ~ continue_course.id }}">Continuer</a>
@@ -48,7 +48,7 @@
   {% set p = course_progress.get(c.id, {}) %}
   <a class="course-card" href="{{ '/admin/student/' ~ view_as.id ~ '/courses/' ~ c.id if view_as else '/courses/' ~ c.id }}">
     <div class="course-top"><span class="badge">{{ c.subject }}</span><span class="lang">{{ c.language|upper }}</span></div>
-    <h3>{{ c.title }}</h3>
+    <h3 class="{{ 'arabic-title' if c.language == 'ar' }}">{{ c.title }}</h3>
     <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
     <div class="progress"><span style="width: {{ p.best or 0 }}%"></span></div>
   </a>

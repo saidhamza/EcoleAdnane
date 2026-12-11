@@ -420,3 +420,11 @@ code { background: var(--bg-soft); padding: 2px 6px; border-radius: 5px; font-si
 .sanad-chat { margin: 12px 0; gap: 9px; }
 .bubble-row .bubble { padding: 9px 12px; }
 .bubble-tools, .quick-inline { display: none; }
+.auto-tts { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted); font-size: .68rem; font-weight: 700; cursor: pointer; }
+.auto-tts input { width: auto; margin: 0; accent-color: var(--primary); }
+.avatar { font-size: 1rem; }
+.avatar-select { font-size: 1.15rem; }
+.arabic-title, .course-card h3.arabic-title, .continue-card h3.arabic-title { font-family: 'Noto Naskh Arabic', 'Amiri', 'Traditional Arabic', serif; }
+.course-card h3 { font-family: var(--serif); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; }
+.continue-card h3 { font-family: var(--serif); }
+.course-head h1 { font-family: var(--serif); }

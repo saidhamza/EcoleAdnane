@@ -24,6 +24,7 @@ from models.database import (  # noqa: E402
     get_latest_quiz,
     get_quiz_stats,
     get_user_by_id,
+    get_user_setting,
     update_background_job,
     get_user_from_session_token,
     save_course,
@@ -79,6 +80,9 @@ class WebAppTests(unittest.TestCase):
         viewer_js = client.get("/assets/pdf-viewer.js")
         self.assertEqual(viewer_js.status_code, 200)
         self.assertIn("pdfjsLib", viewer_js.text)
+        app_js = client.get("/assets/app.js")
+        self.assertIn("pickMicrosoftVoice", app_js.text)
+        self.assertIn("sanad-auto-tts", app_js.text)
         for asset in ("/assets/vendor/pdf.min.js", "/assets/vendor/pdf.worker.min.js"):
             resp = client.get(asset)
             self.assertEqual(resp.status_code, 200)
@@ -306,12 +310,14 @@ class WebAppExtendedTests(unittest.TestCase):
         client = _client(self.student_token)
         page = client.get("/settings")
         self.assertEqual(page.status_code, 200)
-        posted = client.post("/settings", data={"name": "Nouveau Nom", "age": "13", "level": "2AC"})
+        posted = client.post("/settings", data={"name": "Nouveau Nom", "age": "13", "level": "2AC", "avatar": "🦁"})
         self.assertEqual(posted.status_code, 303)
         user = get_user_by_id(self.student["id"])
         self.assertEqual(user["name"], "Nouveau Nom")
         self.assertEqual(user["age"], 13)
         self.assertEqual(user["level"], "2AC")
+        self.assertEqual(get_user_setting(self.student["id"], "AVATAR_EMOJI"), "🦁")
+        self.assertIn("🦁", client.get("/").text)
 
     def test_create_actions_are_queued(self):
         from unittest.mock import patch

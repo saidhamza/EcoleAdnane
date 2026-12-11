@@ -13,24 +13,95 @@
       sync();
     });
   }
+  const langRoot = document.querySelector('.sanad-top');
+  const courseLang = (langRoot && langRoot.getAttribute('data-lang')) || 'fr';
+  const speechLang = courseLang === 'ar' ? 'ar-SA' : (courseLang === 'en' ? 'en-US' : 'fr-FR');
+  let voices = [];
+  const loadVoices = () => {
+    voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  };
+  loadVoices();
+  if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = loadVoices;
+  const pickMicrosoftVoice = () => {
+    const prefix = speechLang.split('-')[0].toLowerCase();
+    const matching = voices.filter((v) => (v.lang || '').toLowerCase().startsWith(prefix));
+    return matching.find((v) => /microsoft/i.test(v.name)) || matching.find((v) => !/google/i.test(v.name)) || null;
+  };
+  let speakingButton = null;
+  const resetButton = (btn) => { if (btn) btn.textContent = '🔊 Écouter'; };
+  const speakClient = (text, btn) => {
+    if (!window.speechSynthesis || !text) return false;
+    const voice = pickMicrosoftVoice();
+    if (!voice) return false;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = voice.lang || speechLang;
+    utterance.voice = voice;
+    utterance.rate = 0.97;
+    utterance.onend = () => { if (btn) resetButton(btn); };
+    utterance.onerror = () => { if (btn) resetButton(btn); };
+    speakingButton = btn;
+    window.speechSynthesis.speak(utterance);
+    if (btn) btn.textContent = '⏸️ Arrêter';
+    return true;
+  };
+  const playServerAudio = (btn) => {
+    let audio = btn._eaAudio;
+    if (!audio) {
+      audio = new Audio(btn.getAttribute('data-audio-src'));
+      btn._eaAudio = audio;
+      audio.addEventListener('ended', () => resetButton(btn));
+      audio.addEventListener('error', () => { btn.textContent = 'Audio indisponible'; });
+    }
+    if (audio.paused) {
+      document.querySelectorAll('audio').forEach((a) => a.pause());
+      audio.play().then(() => { btn.textContent = '⏸️ Arrêter'; }).catch(() => { btn.textContent = '▶️ Écouter'; });
+    } else {
+      audio.pause();
+      resetButton(btn);
+    }
+  };
   document.querySelectorAll('[data-audio-src]').forEach((btn) => {
-    let audio = null;
     btn.addEventListener('click', () => {
-      if (!audio) {
-        audio = new Audio(btn.getAttribute('data-audio-src'));
-        audio.addEventListener('ended', () => { btn.textContent = '🔊 Écouter'; });
-        audio.addEventListener('error', () => { btn.textContent = 'Audio indisponible'; });
+      if (window.speechSynthesis && window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        if (speakingButton) resetButton(speakingButton);
+        speakingButton = null;
+        if (btn._eaAudio && !btn._eaAudio.paused) { btn._eaAudio.pause(); resetButton(btn); }
+        return;
       }
-      if (audio.paused) {
-        window.document.querySelectorAll('audio').forEach((a) => a.pause());
-        audio.play();
-        btn.textContent = '⏸️ Arrêter';
-      } else {
-        audio.pause();
-        btn.textContent = '🔊 Écouter';
-      }
+      const bubble = btn.closest('.bubble');
+      const text = bubble ? (bubble.querySelector('.bubble-content')?.innerText || '') : '';
+      if (!speakClient(text, btn)) playServerAudio(btn);
     });
   });
+  const autoToggle = document.getElementById('sanad-auto-tts');
+  if (autoToggle) {
+    autoToggle.checked = localStorage.getItem('ea-tts-auto') === '1';
+    const autoPlay = () => {
+      if (!autoToggle.checked) return;
+      const bubbles = document.querySelectorAll('.bubble-row.assistant .bubble');
+      const last = bubbles[bubbles.length - 1];
+      if (!last) return;
+      const btn = last.querySelector('.audio-btn');
+      const key = 'ea-spoken-' + (langRoot?.getAttribute('data-course-id') || '') + '-' + last.getAttribute('data-msg-key');
+      if (sessionStorage.getItem(key)) return;
+      const text = last.querySelector('.bubble-content')?.innerText || '';
+      if (!text) return;
+      const spoke = speakClient(text, btn);
+      if (!spoke && btn) playServerAudio(btn);
+      sessionStorage.setItem(key, '1');
+    };
+    autoToggle.addEventListener('change', () => {
+      localStorage.setItem('ea-tts-auto', autoToggle.checked ? '1' : '0');
+      if (!autoToggle.checked) {
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        return;
+      }
+      autoPlay();
+    });
+    setTimeout(autoPlay, 700);
+  }
 })();
 
 document.querySelectorAll('[data-concept-search]').forEach((input) => {
