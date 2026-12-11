@@ -18,7 +18,7 @@
   let rendering = false;
   let canvases = [];
 
-  pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.min.js?v=1';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.min.js?v=2';
 
   function updateUi() {
     if (pageLabel) pageLabel.textContent = 'Page ' + currentPage + ' / ' + (pdf ? pdf.numPages : 0);
@@ -32,12 +32,13 @@
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const viewport = page.getViewport({ scale: scale });
+      const outputScale = Math.min(2, window.devicePixelRatio || 1);
       const wrap = document.createElement('div');
       wrap.className = 'pdf-page';
       wrap.dataset.page = String(pageNumber);
       const canvas = document.createElement('canvas');
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
+      canvas.width = Math.floor(viewport.width * outputScale);
+      canvas.height = Math.floor(viewport.height * outputScale);
       canvas.style.width = viewport.width + 'px';
       canvas.style.height = viewport.height + 'px';
       wrap.appendChild(canvas);
@@ -47,7 +48,11 @@
       wrap.appendChild(number);
       stage.appendChild(wrap);
       const ctx = canvas.getContext('2d');
-      const task = page.render({ canvasContext: ctx, viewport });
+      const task = page.render({
+        canvasContext: ctx,
+        viewport,
+        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
+      });
       await task.promise;
       canvases.push(wrap);
     }
@@ -91,6 +96,20 @@
     if (pdf) renderAll();
     updateUi();
   }));
+  host.querySelectorAll('[data-pdf-fullscreen]').forEach((btn) => btn.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (host.requestFullscreen) {
+        await host.requestFullscreen();
+      }
+    } catch (e) {}
+  }));
+  document.addEventListener('fullscreenchange', () => {
+    host.querySelectorAll('[data-pdf-fullscreen]').forEach((btn) => {
+      btn.textContent = document.fullscreenElement ? '⛶ Quitter le plein écran' : '⛶ Plein écran';
+    });
+  });
 
   init();
 })();

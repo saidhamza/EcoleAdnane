@@ -1,6 +1,7 @@
 """Ecole Adnane — application web directe, sans Streamlit."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
@@ -10,7 +11,7 @@ from urllib.parse import urlencode
 
 import requests
 from fastapi import BackgroundTasks, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markdown import markdown
@@ -85,6 +86,7 @@ def _subject_options(course: Optional[Dict[str, Any]] = None) -> List[str]:
     return list(dict.fromkeys([current, *COURSE_SUBJECT_OPTIONS])) if current else COURSE_SUBJECT_OPTIONS
 from services.explanatory_guide_engine import generate_complete_explanatory_guide
 from services.story_engine import generate_complete_story_and_pdf
+from services.voice_manager import get_server_tts_audio_base64
 from webapp.presenters import parse_concept_map
 from webapp.learning_plan import build_learning_plan
 
@@ -948,6 +950,42 @@ async def api_notifications_ack(request: Request):
         ids = []
     acknowledge_jobs(user["id"], ids)
     return JSONResponse({"ok": True})
+
+
+def _tts_response(course_id: int, learner_id: int, message_index: int):
+    course = get_course_by_id(course_id, user_id=learner_id)
+    if not course:
+        return Response(status_code=404)
+    history = get_chat_history(course_id, limit=30, user_id=learner_id)
+    if message_index < 0 or message_index >= len(history):
+        return Response(status_code=404)
+    message = history[message_index]
+    if message.get("role") != "assistant":
+        return Response(status_code=404)
+    data_uri = get_server_tts_audio_base64(message.get("content") or "", language=course.get("language") or "fr")
+    if not data_uri or "," not in data_uri:
+        return Response(status_code=503)
+    try:
+        audio = base64.b64decode(data_uri.split(",", 1)[1])
+    except Exception:
+        return Response(status_code=503)
+    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/courses/{course_id}/tts/{message_index}")
+def course_tts(request: Request, course_id: int, message_index: int):
+    user, redirect = _gate(request)
+    if redirect:
+        return redirect
+    return _tts_response(course_id, user["id"], message_index)
+
+
+@app.get("/admin/student/{student_id}/courses/{course_id}/tts/{message_index}")
+def admin_course_tts(request: Request, student_id: int, course_id: int, message_index: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    return _tts_response(course_id, student_id, message_index)
 
 
 @app.get("/progress", response_class=HTMLResponse)

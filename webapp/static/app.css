@@ -315,7 +315,7 @@ code { background: var(--bg-soft); padding: 2px 6px; border-radius: 5px; font-si
 .pdf-toolbar-group { display: flex; align-items: center; gap: 7px; }
 .pdf-page-label, .pdf-zoom-label { font-size: .78rem; font-weight: 700; color: var(--muted); min-width: 64px; text-align: center; }
 .pdf-status { padding: 18px; text-align: center; color: var(--muted); font-size: .84rem; }
-.pdf-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; max-height: 76vh; overflow: auto; padding: 6px; }
+.pdf-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 6px; }
 .pdf-page { position: relative; background: #fff; border-radius: 6px; box-shadow: 0 8px 24px -14px rgba(0,0,0,.55); overflow: hidden; }
 .pdf-page canvas { display: block; max-width: 100%; height: auto !important; }
 .pdf-page-number { position: absolute; bottom: 6px; right: 8px; background: rgba(15,23,42,.7); color: #fff; font-size: .6rem; padding: 2px 6px; border-radius: 5px; }
@@ -329,3 +329,15 @@ code { background: var(--bg-soft); padding: 2px 6px; border-radius: 5px; font-si
 .toast.toast-success { border-left: 4px solid var(--emerald); }
 .toast.toast-error { border-left: 4px solid var(--danger); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.tts-audio { display: block; width: min(260px, 100%); height: 32px; margin-top: 7px; }
+.arabic-text { font-family: 'Noto Naskh Arabic', 'Amiri', 'Traditional Arabic', serif; line-height: 1.9; }
+.arabic-text .prose, .arabic-text .concept-item summary, .arabic-text .concept-item p, .arabic-text .quiz-card, .arabic-text .bubble, .arabic-text .source-text { font-family: 'Noto Naskh Arabic', 'Amiri', 'Traditional Arabic', serif; }
+.arabic-text .prose { font-size: 1.06rem; }
+.arabic-text .concept-item summary { font-size: .9rem; }
+.arabic-text .concept-item p { font-size: .88rem; }
+
+.pdf-viewer:fullscreen { width: 100vw; height: 100vh; max-height: none; border-radius: 0; padding: 0; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+.pdf-viewer:fullscreen .pdf-toolbar { position: static; border-radius: 0; margin: 0; padding: 10px 14px; flex-shrink: 0; }
+.pdf-viewer:fullscreen .pdf-status { flex-shrink: 0; }
+.pdf-viewer:fullscreen .pdf-stage { flex: 1; overflow: auto; max-height: none; padding: 14px 8px 30px; }
+.pdf-viewer:fullscreen .pdf-page { max-width: calc(100vw - 40px); }

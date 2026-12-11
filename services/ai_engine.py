@@ -303,7 +303,7 @@ def diacritize_arabic_text(text: str, user_id: Optional[int] = None) -> str:
         return text
 
     # Si déjà bien vocalisé (ratio >= 0.45), pas besoin de ré-interroger l'IA
-    if get_arabic_tashkeel_ratio(text) >= 0.45:
+    if get_arabic_tashkeel_ratio(text) >= 0.55:
         return text
 
     sys_prompt = (
@@ -1560,7 +1560,7 @@ Tes règles d'or pédagogiques :
     ans = call_llm(prompt, system_instruction=system_instruction, temperature=0.6, user_id=user_id)
     from services.voice_manager import detect_arabic_content
     if language == "ar" or detect_arabic_content(ans):
-        if get_arabic_tashkeel_ratio(ans) < 0.40:
+        if get_arabic_tashkeel_ratio(ans) < 0.60:
             logger.info("Réponse de Sanad en arabe insuffisamment vocalisée, application de la vocalisation automatique...")
             ans = diacritize_arabic_text(ans, user_id=user_id)
     return ans

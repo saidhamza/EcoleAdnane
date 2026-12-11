@@ -38,14 +38,14 @@
 <form method="post" action="/courses/{{ course.id }}/refresh"><button class="btn btn-secondary" type="submit">Relancer la préparation</button></form>
 {% endif %}
 
-<div class="tab-panel">
+<div class="tab-panel {{ 'arabic-text' if course.language == 'ar' }}">
   {% include 'partials/' ~ tab ~ '.html' %}
 </div>
 {% endblock %}
 {% block scripts %}
 {% if tab == 'document' %}
-<script src="/assets/vendor/pdf.min.js?v=1"></script>
-<script src="/assets/pdf-viewer.js"></script>
+<script src="/assets/vendor/pdf.min.js?v=2"></script>
+<script src="/assets/pdf-viewer.js?v=2"></script>
 {% endif %}
 {% if preparing or (tab == 'create' and create_in_progress) %}<script>setTimeout(function(){ location.reload(); }, 7000);</script>{% endif %}
 {% endblock %}

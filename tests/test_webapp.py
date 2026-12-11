@@ -14,6 +14,7 @@ os.environ.pop("OPENROUTER_API_KEY", None)
 from fastapi.testclient import TestClient  # noqa: E402
 
 from models.database import (  # noqa: E402
+    add_chat_message,
     complete_user_onboarding,
     create_background_job,
     create_or_get_google_user,
@@ -201,6 +202,30 @@ class WebAppTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 303)
         self.assertIn("/courses/999", response.headers["location"])
+
+    def test_server_tts_route_returns_microsoft_audio(self):
+        from unittest.mock import patch
+
+        student, token = self._student("web_tts@ecole.test")
+        cid = save_course(
+            title="TTS test",
+            subject="Français",
+            language="ar",
+            file_path="/tmp/tts.pdf",
+            file_hash="webapp_hash_tts",
+            file_name="tts.pdf",
+            raw_text="نص عربي",
+            user_id=student["id"],
+        )
+        add_chat_message(cid, "assistant", "مَرْحَبًا بِكَ", user_id=student["id"])
+        fake_audio = "data:audio/mp3;base64," + ("SUQz" * 20)
+        with patch("webapp.main.get_server_tts_audio_base64", return_value=fake_audio):
+            response = _client(token).get(f"/courses/{cid}/tts/0")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("content-type"), "audio/mpeg")
+        other, other_token = self._student("web_tts_other@ecole.test")
+        denied = _client(other_token).get(f"/courses/{cid}/tts/0")
+        self.assertEqual(denied.status_code, 404)
 
     def test_pdf_is_inline_and_download_is_attachment(self):
         student, token = self._student("web_pdf@ecole.test")
