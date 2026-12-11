@@ -32,6 +32,9 @@
 </header>
 {% endif %}
 <main class="page">
+  {% if view_as %}
+  <div class="view-banner">👀 Vous consultez l'espace de <strong>{{ view_as.name }}</strong> (lecture seule). <a href="/admin">← Retour à l'administration</a></div>
+  {% endif %}
   {% if msg %}<div class="alert success">{{ msg }}</div>{% endif %}
   {% if err %}<div class="alert error">{{ err }}</div>{% endif %}
   {% block content %}{% endblock %}

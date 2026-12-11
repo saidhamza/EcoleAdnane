@@ -6,11 +6,35 @@
 <div class="empty-card"><h3>Fiche en préparation</h3><p>La fiche sera disponible dès que la préparation automatique sera terminée.</p></div>
 {% endif %}
 
-<h2 class="section-title">🧠 Carte mentale</h2>
-{% if mindmap %}
-<div class="markmap"><script type="text/template">{{ mindmap }}</script></div>
+<h2 class="section-title">🧠 Carte des notions</h2>
+{% if concept_map and concept_map.sections %}
+<div class="concept-map {{ 'rtl' if course.language == 'ar' }}" dir="{{ 'rtl' if course.language == 'ar' else 'ltr' }}">
+  <div class="concept-map-head">
+    <div>
+      <span class="eyebrow">Vue d'ensemble</span>
+      <h3>{{ concept_map.root or course.title }}</h3>
+      <p class="muted">{{ concept_map.total }} notion(s) · cliquez sur une carte pour révéler l'explication.</p>
+    </div>
+    <input class="concept-search" type="search" data-concept-search placeholder="Rechercher une notion…">
+  </div>
+  <div class="concept-sections" data-concept-sections>
+    {% for section in concept_map.sections %}
+    <section class="concept-section tone-{{ loop.index0 % 5 }}" data-concept-section>
+      <h4><span class="concept-dot"></span>{{ section.title }}</h4>
+      {% for item in section['items'] %}
+      <details class="concept-item" data-concept-text="{{ (item.term ~ ' ' ~ item.detail)|lower }}">
+        <summary><strong>{{ item.term }}</strong>{% if item.detail %}<span class="concept-chevron">＋</span>{% endif %}</summary>
+        {% if item.detail %}<p>{{ item.detail }}</p>{% endif %}
+      </details>
+      {% endfor %}
+    </section>
+    {% endfor %}
+  </div>
+</div>
+{% elif mindmap %}
+<details class="card"><summary><strong>Voir la carte brute</strong></summary><pre class="raw-map">{{ mindmap }}</pre></details>
 {% else %}
-<div class="empty-card"><p>La carte mentale est en préparation.</p></div>
+<div class="empty-card"><p>La carte des notions est en préparation.</p></div>
 {% endif %}
 
 <h2 class="section-title">🎯 Mes notions</h2>

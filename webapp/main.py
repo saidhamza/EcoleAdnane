@@ -62,7 +62,7 @@ from services.course_prep import prepare_course_core
 from services.downloader import ingest_pdf_bytes
 from services.explanatory_guide_engine import generate_complete_explanatory_guide
 from services.story_engine import generate_complete_story_and_pdf
-from services.voice_manager import clean_text_for_speech
+from webapp.presenters import parse_concept_map
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -339,13 +339,14 @@ def onboarding_submit(
 # Student pages
 # ---------------------------------------------------------------------------
 
-def dashboard_page(request: Request, user: Dict[str, Any]):
-    courses = list_courses(user_id=user["id"])
-    study = get_student_study_overview(user["id"])
-    stats = get_quiz_stats(user_id=user["id"])
-    trophies = get_student_trophies_by_course(user["id"])
-    rank = get_student_ranks([user["id"]]).get(user["id"], {"emoji": "🌱", "label": "Apprenti"})
-    cycle = get_pedagogical_cycle(user.get("age"), level=user.get("level"))
+def dashboard_page(request: Request, user: Dict[str, Any], view_as: Optional[Dict[str, Any]] = None, page: str = "home"):
+    profile = view_as or user
+    courses = list_courses(user_id=profile["id"])
+    study = get_student_study_overview(profile["id"])
+    stats = get_quiz_stats(user_id=profile["id"])
+    trophies = get_student_trophies_by_course(profile["id"])
+    rank = get_student_ranks([profile["id"]]).get(profile["id"], {"emoji": "🌱", "label": "Apprenti"})
+    cycle = get_pedagogical_cycle(profile.get("age"), level=profile.get("level"))
     course_progress = study.get("courses", {})
     continue_course = courses[0] if courses else None
     for c in courses:
@@ -364,7 +365,10 @@ def dashboard_page(request: Request, user: Dict[str, Any]):
         trophies=trophies,
         rank=rank,
         cycle=cycle,
-        page="home",
+        profile=profile,
+        view_as=view_as,
+        read_only=bool(view_as),
+        page=page,
     )
 
 
@@ -373,9 +377,34 @@ def courses_page(request: Request):
     user, redirect = _gate(request)
     if redirect:
         return redirect
-    courses = list_courses(user_id=user["id"])
-    study = get_student_study_overview(user["id"])
-    return _render(request, "courses.html", user, courses=courses, course_progress=study.get("courses", {}), page="courses")
+    profile = user
+    courses = list_courses(user_id=profile["id"])
+    study = get_student_study_overview(profile["id"])
+    return _render(request, "courses.html", user, courses=courses, course_progress=study.get("courses", {}), profile=profile, view_as=None, read_only=False, page="courses")
+
+
+@app.get("/admin/student/{student_id}", response_class=HTMLResponse)
+def admin_student_dashboard(request: Request, student_id: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    student = get_user_by_id(student_id)
+    if not student or student.get("role") != "student":
+        return _render(request, "error.html", user, status_code=404, title="Élève introuvable", detail="Ce compte élève n'existe pas.")
+    return dashboard_page(request, user, view_as=student, page="admin")
+
+
+@app.get("/admin/student/{student_id}/courses", response_class=HTMLResponse)
+def admin_student_courses(request: Request, student_id: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    student = get_user_by_id(student_id)
+    if not student or student.get("role") != "student":
+        return _render(request, "error.html", user, status_code=404, title="Élève introuvable", detail="Ce compte élève n'existe pas.")
+    courses = list_courses(user_id=student["id"])
+    study = get_student_study_overview(student["id"])
+    return _render(request, "courses.html", user, courses=courses, course_progress=study.get("courses", {}), profile=student, view_as=student, read_only=True, page="admin")
 
 
 @app.get("/courses/{course_id}", response_class=HTMLResponse)
@@ -411,9 +440,76 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
         animation=get_course_animation(course_id),
         preparing=preparing,
         prep_error=prep_error,
+        concept_map=parse_concept_map(mindmap or ""),
+        course_base=f"/courses/{course_id}",
+        view_as=None,
+        profile=user,
+        read_only=False,
         page="courses",
     )
     return _render(request, "course.html", user, **context)
+
+
+@app.get("/admin/student/{student_id}/courses/{course_id}", response_class=HTMLResponse)
+def admin_student_course(request: Request, student_id: int, course_id: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    student = get_user_by_id(student_id)
+    if not student or student.get("role") != "student":
+        return _render(request, "error.html", user, status_code=404, title="Élève introuvable", detail="Ce compte élève n'existe pas.")
+    course = get_course_by_id(course_id, user_id=student["id"])
+    if not course:
+        return _render(request, "error.html", user, status_code=404, title="Cours introuvable", detail="Ce cours n'appartient pas à cet élève.")
+    tab = request.query_params.get("tab", "learn")
+    if tab not in {"learn", "practice", "create", "tutor", "document"}:
+        tab = "learn"
+    mindmap = get_course_mindmap(course_id)
+    context = dict(
+        course=course,
+        tab=tab,
+        mindmap=mindmap,
+        quiz=get_latest_quiz(course_id, user_id=student["id"]),
+        mastery=get_student_concept_mastery(student["id"], course_id),
+        chat=get_chat_history(course_id, limit=30, user_id=student["id"]),
+        guide_pdf=get_course_explanatory_guide_pdf(course_id),
+        story_pdf=get_course_story_pdf(course_id),
+        animation=get_course_animation(course_id),
+        preparing=False,
+        prep_error="",
+        concept_map=parse_concept_map(mindmap or ""),
+        course_base=f"/admin/student/{student_id}/courses/{course_id}",
+        view_as=student,
+        profile=student,
+        read_only=True,
+        page="admin",
+    )
+    return _render(request, "course.html", user, **context)
+
+
+@app.get("/admin/student/{student_id}/courses/{course_id}/simulation", response_class=HTMLResponse)
+def admin_student_course_simulation(request: Request, student_id: int, course_id: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=student_id)
+    if not course:
+        return RedirectResponse(f"/admin/student/{student_id}/courses", status_code=303)
+    return HTMLResponse(get_course_animation(course_id) or "")
+
+
+@app.get("/admin/student/{student_id}/courses/{course_id}/pdf")
+def admin_student_course_pdf(request: Request, student_id: int, course_id: int):
+    user, redirect = _gate(request, admin_required=True)
+    if redirect:
+        return redirect
+    course = get_course_by_id(course_id, user_id=student_id)
+    if not course:
+        return RedirectResponse(f"/admin/student/{student_id}/courses", status_code=303)
+    path = resolve_course_file_path(course.get("file_path"), file_name=course.get("file_name"), file_hash=course.get("file_hash"), user_id=student_id)
+    if not path or not Path(path).exists():
+        return _render(request, "error.html", user, status_code=404, title="PDF introuvable", detail="Le fichier source n'est plus disponible.")
+    return FileResponse(path, media_type="application/pdf", filename=course.get("file_name") or f"cours_{course_id}.pdf")
 
 
 def _run_prep(course_id: int, user_id: Optional[int]) -> None:

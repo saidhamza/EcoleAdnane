@@ -23,6 +23,7 @@ from models.database import (  # noqa: E402
     get_user_by_id,
     get_user_from_session_token,
     save_course,
+    save_course_mindmap,
     save_quiz,
     set_user_approved_status,
 )
@@ -282,3 +283,38 @@ class WebAppExtendedTests(unittest.TestCase):
         response = _client(self.student_token).get("/page-inconnue")
         self.assertEqual(response.status_code, 404)
         self.assertIn("Page introuvable", response.text)
+
+    def test_admin_can_view_student_workspace_read_only(self):
+        save_course_mindmap(
+            self.course_id,
+            "# Carte test\n### Définitions\n- **Notion A** : définition A.\n- **Notion B** : définition B.",
+        )
+        client = _client(self.admin_token)
+        dashboard = client.get(f"/admin/student/{self.student['id']}")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn("Élève Ext", dashboard.text)
+        courses = client.get(f"/admin/student/{self.student['id']}/courses")
+        self.assertEqual(courses.status_code, 200)
+        self.assertIn("Cours extensions", courses.text)
+        learn = client.get(f"/admin/student/{self.student['id']}/courses/{self.course_id}?tab=learn")
+        self.assertEqual(learn.status_code, 200)
+        self.assertIn("Carte des notions", learn.text)
+        self.assertIn("Notion A", learn.text)
+        document = client.get(f"/admin/student/{self.student['id']}/courses/{self.course_id}?tab=document")
+        self.assertEqual(document.status_code, 200)
+        self.assertIn("Texte extrait du cours", document.text)
+
+    def test_original_course_text_is_available_on_site(self):
+        response = _client(self.student_token).get(f"/courses/{self.course_id}?tab=document")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Contenu d'histoire.", response.text)
+        self.assertIn("Ouvrir / Télécharger", response.text)
+
+    def test_concept_map_parser(self):
+        from webapp.presenters import parse_concept_map
+
+        parsed = parse_concept_map("# Cours\n### Définitions\n- **Notion A** : texte A\n### Exemples\n- Exemple simple")
+        self.assertEqual(parsed["root"], "Cours")
+        self.assertEqual(parsed["total"], 2)
+        self.assertEqual(parsed["sections"][0]["title"], "Définitions")
+        self.assertEqual(parsed["sections"][0]["items"][0]["term"], "Notion A")

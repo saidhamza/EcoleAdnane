@@ -10,7 +10,7 @@
   <div class="empty-card"><p>Posez votre première question : Sanad vous guide sans donner la réponse toute faite.</p></div>
   {% endfor %}
 </div>
-<form class="chat-form" method="post" action="/courses/{{ course.id }}/tutor">
+{% if not read_only %}<form class="chat-form" method="post" action="{{ course_base }}/tutor">
   <textarea name="message" rows="2" placeholder="Écris ta question…" required></textarea>
   <button class="btn btn-primary" type="submit">Envoyer</button>
-</form>
+</form>{% endif %}

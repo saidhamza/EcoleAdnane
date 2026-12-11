@@ -1,2 +1,10 @@
-<div class="section-head"><div><span class="eyebrow">Source</span><h2>Document PDF</h2></div><a class="btn btn-primary" href="/courses/{{ course.id }}/pdf" target="_blank">📥 Ouvrir / Télécharger</a></div>
-<iframe class="pdf-frame" src="/courses/{{ course.id }}/pdf" title="Document du cours"></iframe>
+<div class="section-head"><div><span class="eyebrow">Cours original</span><h2>Réviser la source</h2></div><a class="btn btn-primary" href="{{ course_base }}/pdf" target="_blank">📥 Ouvrir / Télécharger le PDF</a></div>
+<p class="muted">Le PDF original reste accessible ci-dessous. Le texte extrait permet de relire le cours directement sur le site.</p>
+<iframe class="pdf-frame" src="{{ course_base }}/pdf" title="Document du cours"></iframe>
+{% if course.raw_text %}
+<h2 class="section-title">📝 Texte extrait du cours</h2>
+<details class="card source-details" open>
+  <summary><strong>Afficher / masquer le texte du cours</strong><span class="muted"> · {{ course.raw_text|length }} caractères</span></summary>
+  <div class="source-text {{ 'rtl' if course.language == 'ar' }}" dir="{{ 'rtl' if course.language == 'ar' else 'ltr' }}">{{ course.raw_text|nl2br|safe }}</div>
+</details>
+{% endif %}

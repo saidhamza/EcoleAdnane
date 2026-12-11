@@ -5,7 +5,7 @@
 <section class="hero-card">
   <div class="hero-main">
     <span class="eyebrow">{{ cycle.badge_text }} · Votre espace de révision</span>
-    <h1>Bonjour, {{ user.name }} 👋</h1>
+    <h1>Bonjour, {{ profile.name }} 👋</h1>
     <p>Un seul objectif aujourd'hui : avancer un peu. Choisissez un cours, lisez la fiche, puis testez-vous.</p>
     <div class="pill-row">
       <span class="pill">🎖️ {{ rank_emoji }} {{ rank.label if rank else 'Apprenti' }}</span>
@@ -37,16 +37,16 @@
     <h3>{{ continue_course.title }}</h3>
     <p class="muted">Meilleur score : <strong>{{ course_progress.get(continue_course.id, {}).get('best', 0) }}%</strong></p>
   </div>
-  <a class="btn btn-primary" href="/courses/{{ continue_course.id }}">Continuer</a>
+  <a class="btn btn-primary" href="{{ '/admin/student/' ~ view_as.id ~ '/courses/' ~ continue_course.id if view_as else '/courses/' ~ continue_course.id }}">Continuer</a>
 </div>
 {% endif %}
 
-<div class="section-head"><h2 class="section-title">📚 Choisir un cours</h2><a class="link" href="/courses">Voir tous</a></div>
+<div class="section-head"><h2 class="section-title">📚 Choisir un cours</h2><a class="link" href="{{ '/admin/student/' ~ view_as.id ~ '/courses' if view_as else '/courses' }}">Voir tous</a></div>
 {% if courses %}
 <div class="course-grid">
   {% for c in courses[:6] %}
   {% set p = course_progress.get(c.id, {}) %}
-  <a class="course-card" href="/courses/{{ c.id }}">
+  <a class="course-card" href="{{ '/admin/student/' ~ view_as.id ~ '/courses/' ~ c.id if view_as else '/courses/' ~ c.id }}">
     <div class="course-top"><span class="badge">{{ c.subject }}</span><span class="lang">{{ c.language|upper }}</span></div>
     <h3>{{ c.title }}</h3>
     <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
@@ -55,7 +55,7 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="empty-card"><h3>Votre bibliothèque est vide</h3><p>Ajoutez un PDF pour commencer une révision guidée.</p><a class="btn btn-primary" href="/upload">Ajouter mon premier cours</a></div>
+<div class="empty-card"><h3>Votre bibliothèque est vide</h3><p>Ajoutez un PDF pour commencer une révision guidée.</p>{% if not view_as %}<a class="btn btn-primary" href="/upload">Ajouter mon premier cours</a>{% endif %}</div>
 {% endif %}
 
 <h2 class="section-title">🧭 Comment réviser en 3 étapes</h2>

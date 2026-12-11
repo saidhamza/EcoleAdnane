@@ -3,24 +3,25 @@
 {% block content %}
 <div class="course-head">
   <div>
-    <a class="link back" href="/courses">← Mes cours</a>
+    <a class="link back" href="{{ '/admin/student/' ~ view_as.id ~ '/courses' if view_as else '/courses' }}">← {{ 'Retour à l\'élève' if view_as else 'Mes cours' }}</a>
     <div class="course-top"><span class="badge">{{ course.subject }}</span><span class="lang">{{ course.language|upper }}</span></div>
     <h1>{{ course.title }}</h1>
     <p class="muted">{{ 'Préparation automatique en cours…' if preparing else 'Fiche, carte mentale et quiz prêts.' }}</p>
   </div>
   <div class="course-head-actions">
-    <a class="btn btn-ghost" href="/courses/{{ course.id }}/pdf" target="_blank">📄 PDF source</a>
+    <a class="btn btn-ghost" href="{{ course_base }}/pdf" target="_blank">📄 PDF source</a>
   </div>
 </div>
 
 <nav class="tabs">
-  <a class="{{ 'active' if tab=='learn' }}" href="/courses/{{ course.id }}?tab=learn">📖 Apprendre</a>
-  <a class="{{ 'active' if tab=='practice' }}" href="/courses/{{ course.id }}?tab=practice">✏️ S'entraîner</a>
-  <a class="{{ 'active' if tab=='create' }}" href="/courses/{{ course.id }}?tab=create">🎨 Créer</a>
-  <a class="{{ 'active' if tab=='tutor' }}" href="/courses/{{ course.id }}?tab=tutor">🤖 Sanad</a>
-  <a class="{{ 'active' if tab=='document' }}" href="/courses/{{ course.id }}?tab=document">📄 Document</a>
+  <a class="{{ 'active' if tab=='learn' }}" href="{{ course_base }}?tab=learn">📖 Apprendre</a>
+  <a class="{{ 'active' if tab=='practice' }}" href="{{ course_base }}?tab=practice">✏️ S'entraîner</a>
+  <a class="{{ 'active' if tab=='create' }}" href="{{ course_base }}?tab=create">🎨 Créer</a>
+  <a class="{{ 'active' if tab=='tutor' }}" href="{{ course_base }}?tab=tutor">🤖 Sanad</a>
+  <a class="{{ 'active' if tab=='document' }}" href="{{ course_base }}?tab=document">📄 Document</a>
 </nav>
 
+{% if view_as %}<div class="view-banner small">Consultation en lecture seule de l'élève {{ view_as.name }}.</div>{% endif %}
 {% if preparing %}
 <div class="preparing-card">
   <div class="spinner"></div>
@@ -37,5 +38,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/markmap-autoloader@0.18"></script>
+{% if view_as %}<div class="view-banner small">Consultation en lecture seule de l'élève {{ view_as.name }}.</div>{% endif %}
 {% if preparing %}<script>setTimeout(function(){ location.reload(); }, 7000);</script>{% endif %}
 {% endblock %}

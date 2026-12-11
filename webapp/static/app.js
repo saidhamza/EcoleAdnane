@@ -23,3 +23,18 @@
     });
   });
 })();
+
+document.querySelectorAll('[data-concept-search]').forEach((input) => {
+  input.addEventListener('input', () => {
+    const query = input.value.trim().toLowerCase();
+    document.querySelectorAll('[data-concept-section]').forEach((section) => {
+      let visible = 0;
+      section.querySelectorAll('[data-concept-text]').forEach((item) => {
+        const match = !query || (item.getAttribute('data-concept-text') || '').includes(query);
+        item.style.display = match ? '' : 'none';
+        if (match) visible += 1;
+      });
+      section.style.display = visible ? '' : 'none';
+    });
+  });
+});

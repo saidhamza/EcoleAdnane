@@ -28,6 +28,9 @@ Application web directe propulsée par **FastAPI**, **Jinja/HTML/CSS**, **SQLite
 - **Interface élève simplifiée :**
   - Un accueil avec « Continuer », les cours et les progrès.
   - Cinq onglets maximum par cours : Apprendre, S'entraîner, Créer, Sanad, Document.
+  - Le cours original est consultable sur le site (PDF + texte extrait).
+  - Carte des notions interactive sous forme de fiches classées par thème, avec recherche.
+  - L'administrateur peut ouvrir l'espace d'un élève en lecture seule.
 - **Inscriptions contrôlées :**
   - À la première connexion, l'élève renseigne son prénom, son âge et son niveau scolaire.
   - Le premier compte devient administrateur ; les nouveaux élèves restent en attente jusqu'à validation par l'administrateur.

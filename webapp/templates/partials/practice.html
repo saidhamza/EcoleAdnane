@@ -1,19 +1,19 @@
 <div class="section-head">
   <div><span class="eyebrow">Entraînement</span><h2>Quiz du cours</h2></div>
-  <form method="post" action="/courses/{{ course.id }}/quiz/generate"><button class="btn btn-secondary" type="submit">🔄 Nouveau quiz</button></form>
+  {% if not read_only %}<form method="post" action="{{ course_base }}/quiz/generate"><button class="btn btn-secondary" type="submit">🔄 Nouveau quiz</button></form>{% endif %}
 </div>
 {% if quiz and quiz.questions %}
-<form method="post" action="/courses/{{ course.id }}/quiz/submit" class="quiz-list">
+<form method="post" action="{{ course_base }}/quiz/submit" class="quiz-list">
   {% for q in quiz.questions %}
   <fieldset class="quiz-card">
     <legend><span class="quiz-num">{{ loop.index }}</span> {{ q.question }}</legend>
     {% for opt in q.options %}
-    <label class="quiz-option"><input type="radio" name="q_{{ loop.index0 }}" value="{{ loop.index0 }}" required><span>{{ opt }}</span></label>
+    <label class="quiz-option"><input type="radio" name="q_{{ loop.index0 }}" value="{{ loop.index0 }}" {% if read_only %}disabled{% else %}required{% endif %}><span>{{ opt }}</span></label>
     {% endfor %}
     {% if q.difficulty %}<small class="muted">Niveau : {{ q.difficulty }}</small>{% endif %}
   </fieldset>
   {% endfor %}
-  <button class="btn btn-primary btn-wide" type="submit">Valider mes réponses</button>
+  {% if not read_only %}<button class="btn btn-primary btn-wide" type="submit">Valider mes réponses</button>{% endif %}
 </form>
 {% elif preparing %}
 <div class="empty-card"><div class="spinner"></div><p>Le quiz est en préparation…</p></div>
