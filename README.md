@@ -29,6 +29,7 @@ Application web 100% Python propulsée par **Streamlit**, **SQLite** et **OpenRo
   - Un accueil avec « Continuer », les cours et les progrès.
   - Cinq onglets maximum par cours : Apprendre, S'entraîner, Créer, Sanad, Document.
 - **Inscriptions contrôlées :**
+  - À la première connexion, l'élève renseigne son prénom, son âge et son niveau scolaire.
   - Le premier compte devient administrateur ; les nouveaux élèves restent en attente jusqu'à validation par l'administrateur.
 
 ---

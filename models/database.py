@@ -36,6 +36,7 @@ __all__ = [
     "get_pedagogical_cycle",
     "update_user_age",
     "update_user_level",
+    "complete_user_onboarding",
     "create_user_session",
     "get_user_from_session_token",
     "delete_user_session",
@@ -139,6 +140,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
                     is_blocked INTEGER NOT NULL DEFAULT 0,
                     is_approved INTEGER NOT NULL DEFAULT 0,
                     has_custom_name INTEGER NOT NULL DEFAULT 0,
+                    onboarding_completed INTEGER NOT NULL DEFAULT 1,
                     age INTEGER DEFAULT 14,
                     level TEXT DEFAULT '3AC',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -280,6 +282,9 @@ def init_db(db_path: Optional[Path] = None) -> None:
             cur.execute("CREATE INDEX IF NOT EXISTS idx_users_approved ON users(is_approved)")
             if "has_custom_name" not in user_cols:
                 cur.execute("ALTER TABLE users ADD COLUMN has_custom_name INTEGER NOT NULL DEFAULT 0")
+            if "onboarding_completed" not in user_cols:
+                # Les comptes déjà existants (dont Adnane) ne sont pas interrompus par l'onboarding.
+                cur.execute("ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 1")
             if "age" not in user_cols:
                 cur.execute("ALTER TABLE users ADD COLUMN age INTEGER DEFAULT 14")
             if "level" not in user_cols:
@@ -548,6 +553,7 @@ def create_or_get_google_user(
             if existing:
                 user_dict = dict(existing)
                 user_dict.setdefault("is_approved", 1)
+                user_dict.setdefault("onboarding_completed", 1)
                 # Vérification de suspension de compte
                 if user_dict.get("is_blocked", 0) == 1:
                     raise PermissionError("⛔ Ce compte a été suspendu par l'administrateur. Veuillez contacter votre établissement.")
@@ -580,12 +586,13 @@ def create_or_get_google_user(
             # Le premier compte (admin) est approuvé d'office. Les nouveaux élèves
             # restent en attente jusqu'à validation explicite par l'administrateur.
             is_approved = 1 if role == "admin" else 0
+            onboarding_completed = 1 if role == "admin" else 0
             cur.execute(
                 """
-                INSERT INTO users (email, name, avatar_url, role, is_blocked, is_approved, has_custom_name, age, level)
-                VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)
+                INSERT INTO users (email, name, avatar_url, role, is_blocked, is_approved, has_custom_name, onboarding_completed, age, level)
+                VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, ?)
                 """,
-                (clean_email, name, avatar_url, role, is_approved, default_age, default_level),
+                (clean_email, name, avatar_url, role, is_approved, onboarding_completed, default_age, default_level),
             )
             new_id = cur.lastrowid
 
@@ -598,6 +605,7 @@ def create_or_get_google_user(
                 "is_blocked": 0,
                 "is_approved": is_approved,
                 "has_custom_name": 0,
+                "onboarding_completed": onboarding_completed,
                 "age": default_age,
                 "level": default_level,
                 "created_at": datetime.now().isoformat(),
@@ -1050,6 +1058,42 @@ def update_user_level(user_id: int, level: str) -> Tuple[bool, str]:
             if cur.rowcount == 0:
                 return False, "Utilisateur introuvable."
             return True, f"Niveau scolaire mis à jour ({clean_lvl}) !"
+    finally:
+        conn.close()
+
+
+def complete_user_onboarding(user_id: int, name: str, age: int, level: str) -> Tuple[bool, str, Dict[str, Any]]:
+    """Enregistre le profil d'inscription (nom, âge, niveau) et marque l'onboarding terminé."""
+    clean_name = (name or "").strip()
+    clean_level = (level or "").strip()
+    if len(clean_name) < 2:
+        return False, "Le prénom ou nom d'affichage doit contenir au moins 2 caractères.", {}
+    try:
+        clean_age = int(age)
+    except (TypeError, ValueError):
+        return False, "L'âge doit être un nombre entier valide.", {}
+    if clean_age < 5 or clean_age > 100:
+        return False, "L'âge doit être compris entre 5 et 100 ans.", {}
+    if not clean_level:
+        return False, "Le niveau scolaire est obligatoire.", {}
+
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                UPDATE users
+                SET name = ?, has_custom_name = 1, age = ?, level = ?, onboarding_completed = 1
+                WHERE id = ?
+                """,
+                (clean_name, clean_age, clean_level, user_id),
+            )
+            if cur.rowcount == 0:
+                return False, "Utilisateur introuvable.", {}
+            cur.execute("SELECT * FROM users WHERE id = ?", (user_id,))
+            updated = dict(cur.fetchone())
+            return True, "Profil d'inscription enregistré !", updated
     finally:
         conn.close()
 

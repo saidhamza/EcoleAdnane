@@ -100,6 +100,7 @@ try:
         update_course_summary,
         update_user_age,
         update_user_level,
+        complete_user_onboarding,
         update_user_name,
         update_user_role,
         resolve_course_file_path,
@@ -172,6 +173,7 @@ except ImportError:
         update_course_summary,
         update_user_age,
         update_user_level,
+        complete_user_onboarding,
         update_user_name,
         update_user_role,
         resolve_course_file_path,
@@ -218,6 +220,12 @@ except ImportError:
     else:
         def update_user_level(user_id, level):
             return True, "Niveau enregistré !"
+
+    if hasattr(models.database, "complete_user_onboarding"):
+        complete_user_onboarding = models.database.complete_user_onboarding
+    else:
+        def complete_user_onboarding(user_id, name, age, level):
+            return True, "Profil enregistré !", {}
 
 # Safe, hot-reload resilient import of services.ai_engine
 try:
@@ -2447,6 +2455,32 @@ button[data-baseweb="tab"][aria-selected="true"] * {{
 @media (max-width: 620px) {{
     .stu-stats, .stu-steps {{ grid-template-columns: 1fr; }}
 }}
+.onb-shell {{ max-width: 760px; margin: 3vh auto 14px; }}
+.onb-hero {{
+    padding: 28px 30px;
+    border-radius: 24px;
+    background: linear-gradient(135deg, var(--ea-surface) 0%, var(--ea-surface-hover) 100%);
+    border: 1px solid var(--ea-border);
+    box-shadow: var(--ea-card-shadow);
+    position: relative;
+    overflow: hidden;
+}}
+.onb-hero::after {{
+    content: "";
+    position: absolute;
+    width: 260px; height: 260px;
+    right: -80px; top: -120px;
+    background: radial-gradient(circle, var(--ea-primary-glow) 0%, transparent 70%);
+    pointer-events: none;
+}}
+.onb-hero h1 {{
+    margin: 0 0 8px !important;
+    font-family: 'Source Serif 4', Georgia, serif;
+    font-size: clamp(1.7rem, 3vw, 2.35rem) !important;
+    color: var(--ea-hero-title) !important;
+    letter-spacing: -0.02em;
+}}
+.onb-hero p {{ margin: 0 !important; color: var(--ea-hero-desc); font-size: 0.96rem; line-height: 1.55; }}
 
 </style>
 """
@@ -3351,10 +3385,98 @@ def render_student_home(
 
 
 # ===========================================================================
+# INSCRIPTION ÉLÈVE — âge, niveau, prénom
+# ===========================================================================
+
+def render_student_onboarding(user: Dict[str, Any]) -> None:
+    """Formulaire d'inscription : recueille l'âge et le niveau pour adapter tous les contenus IA."""
+    user_name = html.escape(str(user.get("name") or "Élève"))
+    current_age = int(user.get("age") or 14)
+    current_level = user.get("level") or "3AC"
+    lvl_opts = MOROCCAN_SCHOOL_LEVELS
+    default_level_idx = lvl_opts.index(current_level) if current_level in lvl_opts else 0
+
+    st.markdown(
+        f"""
+        <div class="onb-shell">
+          <div class="onb-hero">
+            <span class="stu-kicker">Bienvenue dans ton espace</span>
+            <h1>Enchanté, {user_name} !</h1>
+            <p>Dis-nous simplement ton âge et ta classe. Sanad adaptera ses explications, ses fiches et ses quiz à ton niveau.</p>
+            <div class="stu-pill-row">
+              <span class="stu-pill">🤖 Explications adaptées</span>
+              <span class="stu-pill">📚 Fiches à ton niveau</span>
+              <span class="stu-pill">🎯 Quiz progressifs</span>
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    with st.container(border=True):
+        st.markdown("### 👤 Mon profil d'élève")
+        st.caption("Ces informations restent modifiables plus tard dans Réglages.")
+        with st.form("student_onboarding_form"):
+            profile_name = st.text_input(
+                "Prénom ou nom d'affichage :",
+                value=user.get("name") or "",
+                placeholder="Ex. Adnane",
+            )
+            col_age, col_level = st.columns([1, 2])
+            with col_age:
+                profile_age = st.number_input(
+                    "Âge :",
+                    min_value=5,
+                    max_value=100,
+                    value=max(5, min(100, current_age)),
+                    step=1,
+                )
+            with col_level:
+                profile_level = st.selectbox(
+                    "Niveau scolaire :",
+                    options=lvl_opts,
+                    index=default_level_idx,
+                )
+            submitted = st.form_submit_button(
+                "✅ Enregistrer et continuer",
+                type="primary",
+                use_container_width=True,
+            )
+
+        if submitted:
+            ok, msg, updated = complete_user_onboarding(
+                user_id=user["id"],
+                name=profile_name,
+                age=int(profile_age),
+                level=profile_level,
+            )
+            if ok:
+                if updated:
+                    st.session_state["user"] = updated
+                    st.session_state["name"] = updated.get("name")
+                    st.session_state["role"] = updated.get("role", "student")
+                st.success("Profil enregistré. Ton espace est prêt !")
+                st.rerun()
+            else:
+                st.error(msg)
+
+    if st.button("🚪 Se déconnecter", key="onboarding_logout", use_container_width=True):
+        logout_user()
+        st.rerun()
+
+
+# ===========================================================================
 # APPLICATION AUTHENTIFIÉE
 # ===========================================================================
 
 def render_authenticated_app(current_user: Dict[str, Any]) -> None:
+    # 0. Onboarding des nouveaux élèves avant l'accès à l'application ou à l'attente d'approbation.
+    fresh_user = get_user_by_id(current_user.get("id"))
+    if fresh_user and fresh_user.get("onboarding_completed", 1) == 0:
+        render_student_onboarding(fresh_user)
+        st.stop()
+
     # 1. Vérification en direct de la validité de la session
     is_valid, reason, refreshed_user = check_active_user_session(current_user.get("id"))
     if not is_valid:

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from models.database import (
+    complete_user_onboarding,
     create_or_get_google_user,
     get_user_by_id,
     init_db,
@@ -127,6 +128,29 @@ class UserApprovalTests(unittest.TestCase):
         ok, msg = set_user_approved_status(admin["id"], False, requesting_admin_id=admin["id"])
         self.assertFalse(ok)
         self.assertIn("propre", msg)
+
+    def test_new_student_completes_onboarding_profile(self):
+        admin = create_or_get_google_user("admin_onboard@ecole.test", "Admin")
+        student = create_or_get_google_user("student_onboard@ecole.test", "Nouvel Élève")
+        self.assertEqual(admin["onboarding_completed"], 1)
+        self.assertEqual(student["onboarding_completed"], 0)
+
+        ok, msg, updated = complete_user_onboarding(
+            user_id=student["id"],
+            name="Adnane",
+            age=13,
+            level="2AC",
+        )
+        self.assertTrue(ok, msg)
+        self.assertEqual(updated["name"], "Adnane")
+        self.assertEqual(updated["age"], 13)
+        self.assertEqual(updated["level"], "2AC")
+        self.assertEqual(updated["onboarding_completed"], 1)
+
+        refreshed = get_user_by_id(student["id"])
+        self.assertEqual(refreshed["age"], 13)
+        self.assertEqual(refreshed["level"], "2AC")
+        self.assertEqual(refreshed["onboarding_completed"], 1)
 
 
 if __name__ == "__main__":
