@@ -187,3 +187,102 @@ document.querySelectorAll('[data-concept-search]').forEach((input) => {
     if (chat) typing.scrollIntoView({ behavior: 'smooth', block: 'end' });
   });
 })();
+
+(function () {
+  const mic = document.getElementById('sanad-mic');
+  const form = document.getElementById('sanad-composer');
+  if (!mic || !form) return;
+  const area = form.querySelector('textarea[name="message"]');
+  const root = document.querySelector('.sanad-top');
+  const lang = (root && root.getAttribute('data-lang')) || 'fr';
+  const endpoint = root && root.getAttribute('data-audio-endpoint');
+  const langCode = lang === 'ar' ? 'ar-MA' : (lang === 'en' ? 'en-US' : 'fr-FR');
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let recorder = null;
+  let chunks = [];
+  let stream = null;
+  let active = false;
+
+  function setState(on) {
+    active = on;
+    mic.classList.toggle('recording', on);
+    mic.textContent = on ? '⏹️' : '🎤';
+    mic.setAttribute('aria-pressed', on ? 'true' : 'false');
+    mic.title = on ? 'Arrêter l’enregistrement' : 'Parler à Sanad';
+  }
+  function fill(text) {
+    if (!text) return;
+    area.value = text.trim();
+    area.focus();
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  async function uploadRecording(blob) {
+    if (!endpoint) return;
+    const data = new FormData();
+    const ext = (blob.type || '').includes('wav') ? 'wav' : 'webm';
+    data.append('audio', blob, 'sanad_voice.' + ext);
+    try {
+      const response = await fetch(endpoint, { method: 'POST', body: data, credentials: 'same-origin' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.transcript) throw new Error(payload.error || 'Transcription indisponible.');
+      fill(payload.transcript);
+    } catch (e) {
+      alert('Micro indisponible : ' + e.message);
+    }
+  }
+  async function startRecorder() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      alert('Le micro n’est pas disponible dans ce navigateur.');
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        stream.getTracks().forEach((track) => track.stop());
+        setState(false);
+        uploadRecording(blob);
+      };
+      recorder.start();
+      setState(true);
+    } catch (e) {
+      alert('Autorisez le microphone pour parler à Sanad.');
+    }
+  }
+  function startRecognition() {
+    if (!SR) { startRecorder(); return; }
+    recognition = new SR();
+    recognition.lang = langCode;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      fill(transcript);
+    };
+    recognition.onerror = (event) => {
+      setState(false);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        alert('Autorisez le microphone pour parler à Sanad.');
+      } else if (event.error === 'network' || event.error === 'audio-capture') {
+        startRecorder();
+      }
+    };
+    recognition.onend = () => setState(false);
+    recognition.start();
+    setState(true);
+  }
+  mic.addEventListener('click', () => {
+    if (active) {
+      if (recognition) { try { recognition.stop(); } catch (e) {} recognition = null; }
+      else if (recorder && recorder.state === 'recording') recorder.stop();
+      setState(false);
+      return;
+    }
+    startRecognition();
+  });
+})();

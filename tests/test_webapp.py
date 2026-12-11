@@ -211,6 +211,31 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertIn("/courses/999", response.headers["location"])
 
+    def test_tutor_audio_endpoint_returns_transcript(self):
+        from unittest.mock import patch
+
+        student, token = self._student("web_mic@ecole.test")
+        cid = save_course(
+            title="Micro test",
+            subject="Français",
+            language="fr",
+            file_path="/tmp/mic.pdf",
+            file_hash="webapp_hash_mic",
+            file_name="mic.pdf",
+            raw_text="Contenu micro",
+            user_id=student["id"],
+        )
+        with patch("webapp.main.transcribe_audio_with_ai", return_value="Comment calculer ?"):
+            response = _client(token).post(
+                f"/courses/{cid}/tutor/audio",
+                files={"audio": ("voice.webm", b"0" * 300, "audio/webm")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["transcript"], "Comment calculer ?")
+        page = _client(token).get(f"/courses/{cid}?tab=tutor")
+        self.assertIn("sanad-mic", page.text)
+        self.assertIn("data-audio-endpoint", page.text)
+
     def test_server_tts_route_returns_microsoft_audio(self):
         from unittest.mock import patch
 
@@ -341,7 +366,7 @@ class WebAppExtendedTests(unittest.TestCase):
         jobs = _client(self.student_token).get("/api/notifications").json()["jobs"]
         self.assertTrue(any(j["kind"] == "simulation" and j["status"] == "done" for j in jobs))
         create_page = _client(self.student_token).get(f"/courses/{self.course_id}?tab=create")
-        self.assertIn("Régénérer la simulation", create_page.text)
+        self.assertIn('title="Régénérer la simulation"', create_page.text)
         simulation = _client(self.student_token).get(f"/courses/{self.course_id}/simulation")
         self.assertEqual(simulation.status_code, 200)
         self.assertIn("no-store", simulation.headers.get("cache-control", ""))

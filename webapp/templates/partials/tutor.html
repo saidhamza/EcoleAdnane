@@ -1,4 +1,4 @@
-<div class="sanad-top" data-lang="{{ course.language }}" data-course-id="{{ course.id }}">
+<div class="sanad-top" data-lang="{{ course.language }}" data-course-id="{{ course.id }}" data-audio-endpoint="{{ course_base }}/tutor/audio">
   <div class="sanad-avatar small">🤖</div>
   <div>
     <strong>Sanad</strong>
@@ -37,7 +37,8 @@
 
 <form class="sanad-composer compact" method="post" action="{{ course_base }}/tutor" id="sanad-composer">
   <div class="composer-row">
-    <textarea name="message" rows="2" placeholder="Ta question…" required></textarea>
+    <button class="mic-btn" id="sanad-mic" type="button" title="Parler à Sanad">🎤</button>
+    <textarea name="message" rows="2" placeholder="Ta question… (ou parle avec le micro)" required></textarea>
     <button class="btn btn-primary" type="submit">Envoyer</button>
   </div>
 </form>
