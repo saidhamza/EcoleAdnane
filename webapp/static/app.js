@@ -13,13 +13,22 @@
       sync();
     });
   }
-  document.querySelectorAll('[data-speak]').forEach((btn) => {
+  document.querySelectorAll('[data-audio-src]').forEach((btn) => {
+    let audio = null;
     btn.addEventListener('click', () => {
-      if (!('speechSynthesis' in window)) return;
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(btn.getAttribute('data-speak'));
-      utterance.lang = document.documentElement.lang === 'ar' ? 'ar-MA' : 'fr-FR';
-      window.speechSynthesis.speak(utterance);
+      if (!audio) {
+        audio = new Audio(btn.getAttribute('data-audio-src'));
+        audio.addEventListener('ended', () => { btn.textContent = '🔊 Écouter'; });
+        audio.addEventListener('error', () => { btn.textContent = 'Audio indisponible'; });
+      }
+      if (audio.paused) {
+        window.document.querySelectorAll('audio').forEach((a) => a.pause());
+        audio.play();
+        btn.textContent = '⏸️ Arrêter';
+      } else {
+        audio.pause();
+        btn.textContent = '🔊 Écouter';
+      }
     });
   });
 })();

@@ -3,7 +3,7 @@
 import html
 import json
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 LABELS = {
     "ar": {
@@ -16,6 +16,7 @@ LABELS = {
         "concepts": "المفاهيم الأساسية",
         "click": "اِنْقُرْ عَلَى الْبِطَاقَةِ لِكَشْفِ الشَّرْح",
         "quiz": "اِخْتَبِرْ نَفْسَك",
+        "choices": "مَاذَا لَوْ…؟",
         "correct": "أَحْسَنْت! إِجَابَةٌ صَحِيحَة",
         "wrong": "حَاوِلْ مَرَّةً أُخْرَى",
         "score": "النَّتِيجَة",
@@ -31,6 +32,7 @@ LABELS = {
         "concepts": "Key concepts",
         "click": "Tap a card to reveal the explanation",
         "quiz": "Test yourself",
+        "choices": "What if…?",
         "correct": "Correct!",
         "wrong": "Not quite, try again",
         "score": "Score",
@@ -46,6 +48,7 @@ LABELS = {
         "concepts": "Notions clés",
         "click": "Clique sur une carte pour révéler l'explication",
         "quiz": "Teste-toi",
+        "choices": "Et si… ?",
         "correct": "Bonne réponse !",
         "wrong": "Pas encore, réessaie",
         "score": "Score",
@@ -92,6 +95,7 @@ def build_safe_simulation(
     mindmap_markdown: str,
     summary_markdown: str,
     quiz: Dict[str, Any] | None,
+    ai_spec: Dict[str, Any] | None = None,
 ) -> str:
     language = (course.get("language") or "fr").lower()
     labels = LABELS.get(language, LABELS["fr"])
@@ -111,22 +115,59 @@ def build_safe_simulation(
             break
 
     slides = []
-    intro_cards = []
-    for section in sections:
-        for item in section["items"][:3]:
-            intro_cards.append(item)
-    intro_cards = intro_cards[:6]
-    slides.append({
-        "kind": "intro",
-        "title": title,
-        "body": labels["intro"],
-        "cards": intro_cards,
-    })
-    for section in sections:
-        slides.append({"kind": "concept", "title": section["title"], "cards": section["items"][:5]})
-    if questions:
-        slides.append({"kind": "quiz", "title": labels["quiz"], "questions": questions})
-
+    if isinstance(ai_spec, dict) and (ai_spec.get("steps") or ai_spec.get("cards")):
+        ai_title = _clean(str(ai_spec.get("title") or title))
+        cards = []
+        for c in (ai_spec.get("cards") or [])[:6]:
+            if isinstance(c, dict):
+                cards.append({"term": _clean(str(c.get("term") or "")), "detail": _clean(str(c.get("detail") or ""))})
+        slides.append({"kind": "intro", "title": ai_title, "body": _clean(str(ai_spec.get("intro") or labels["intro"])), "cards": cards})
+        for step in (ai_spec.get("steps") or [])[:6]:
+            if not isinstance(step, dict):
+                continue
+            slides.append({
+                "kind": "step",
+                "title": _clean(str(step.get("title") or "")),
+                "body": _clean(str(step.get("text") or "")),
+                "visual": str(step.get("visual") or "✨")[:8],
+                "tip": _clean(str(step.get("tip") or "")),
+            })
+        choices = []
+        for c in (ai_spec.get("choices") or [])[:5]:
+            if isinstance(c, dict):
+                choices.append({"label": _clean(str(c.get("label") or "")), "result": _clean(str(c.get("result") or "")), "icon": str(c.get("icon") or "🔎")[:8]})
+        if choices:
+            slides.append({"kind": "choice", "title": labels["choices"], "choices": choices})
+        ai_questions = []
+        for q in (ai_spec.get("quiz") or [])[:5]:
+            if not isinstance(q, dict):
+                continue
+            opts = q.get("options") if isinstance(q.get("options"), list) else []
+            if q.get("question") and len(opts) >= 2:
+                try:
+                    answer = int(q.get("answer_index", 0))
+                except (TypeError, ValueError):
+                    answer = 0
+                ai_questions.append({
+                    "question": _clean(str(q.get("question"))),
+                    "options": [_clean(str(o)) for o in opts],
+                    "answer": max(0, min(len(opts) - 1, answer)),
+                })
+        if ai_questions:
+            slides.append({"kind": "quiz", "title": labels["quiz"], "questions": ai_questions})
+        if len(slides) < 2:
+            ai_spec = None
+    if not ai_spec:
+        intro_cards = []
+        for section in sections:
+            for item in section["items"][:3]:
+                intro_cards.append(item)
+        intro_cards = intro_cards[:6]
+        slides.append({"kind": "intro", "title": title, "body": labels["intro"], "cards": intro_cards})
+        for section in sections:
+            slides.append({"kind": "concept", "title": section["title"], "cards": section["items"][:5]})
+        if questions:
+            slides.append({"kind": "quiz", "title": labels["quiz"], "questions": questions})
     slides_json = json.dumps(slides, ensure_ascii=False).replace("</", "<\\/")
     labels_json = json.dumps(labels, ensure_ascii=False)
     payload = f'<script type="application/json" id="sim-data">{slides_json}</script>\n<script>const SIM_LABELS={labels_json};</script>'
@@ -178,7 +219,16 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
 .btn-soft {{ color:var(--text); background:var(--soft); border-color:var(--line); }}
 .btn:disabled {{ opacity:.35; cursor:not-allowed; }}
 .score {{ font-size:22px; font-weight:900; color:var(--amber); margin:8px 0; }}
-@media(max-width:640px) {{ .grid {{ grid-template-columns:1fr; }} .hero {{ padding:18px; }} }}
+.visual-big {{ font-size:64px; text-align:center; margin:14px 0 6px; }}
+.step-body {{ font-size:1rem; line-height:1.7; color:var(--text); }}
+.step-tip {{ margin-top:12px; padding:11px 13px; border-radius:11px; background:rgba(251,191,36,.1); border:1px solid rgba(251,191,36,.25); color:#fcd34d; font-size:.85rem; }}
+.choice-grid {{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }}
+.choice-btn {{ display:flex; align-items:center; gap:9px; padding:12px; border-radius:11px; border:1px solid var(--line); background:var(--soft); color:var(--text); cursor:pointer; text-align:inherit; font:inherit; }}
+.choice-btn:hover {{ border-color:var(--blue); }}
+.choice-btn span {{ font-size:1.3rem; }}
+.choice-result {{ display:none; margin-top:12px; padding:13px; border-radius:11px; background:rgba(52,211,153,.1); border:1px solid rgba(52,211,153,.28); color:var(--text); line-height:1.6; }}
+.choice-result.show {{ display:block; }}
+@media(max-width:640px) {{ .grid, .choice-grid {{ grid-template-columns:1fr; }} .hero {{ padding:18px; }} }}
 </style>
 </head>
 <body>
@@ -215,7 +265,24 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
     const h = document.createElement('h2');
     h.textContent = s.title || '';
     wrap.appendChild(h);
-    if (s.kind === 'quiz') {{
+    if (s.kind === 'step') {{
+      const visual = document.createElement('div'); visual.className = 'visual-big'; visual.textContent = s.visual || '✨'; wrap.appendChild(visual);
+      const body = document.createElement('p'); body.className = 'step-body'; body.textContent = s.body || ''; wrap.appendChild(body);
+      if (s.tip) {{ const tip = document.createElement('div'); tip.className = 'step-tip'; tip.textContent = s.tip; wrap.appendChild(tip); }}
+    }} else if (s.kind === 'choice') {{
+      const p = document.createElement('p'); p.className = 'hint'; p.textContent = SIM_LABELS.choices; wrap.appendChild(p);
+      const grid = document.createElement('div'); grid.className = 'choice-grid';
+      const result = document.createElement('div'); result.className = 'choice-result'; result.textContent = '';
+      (s.choices || []).forEach(c => {{
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'choice-btn';
+        const icon = document.createElement('span'); icon.textContent = c.icon || '🔎';
+        const label = document.createElement('strong'); label.textContent = c.label || '';
+        b.appendChild(icon); b.appendChild(label);
+        b.addEventListener('click', () => {{ result.textContent = c.result || ''; result.classList.add('show'); }});
+        grid.appendChild(b);
+      }});
+      wrap.appendChild(grid); wrap.appendChild(result);
+    }} else if (s.kind === 'quiz') {{
       const intro = document.createElement('p');
       intro.className = 'hint'; intro.textContent = SIM_LABELS.quiz;
       wrap.appendChild(intro);
@@ -272,3 +339,56 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
 </script>
 </body>
 </html>'''
+
+
+def generate_ai_simulation_html(
+    course: Dict[str, Any],
+    mindmap_markdown: str,
+    summary_markdown: str,
+    quiz: Dict[str, Any] | None,
+    user_id: Optional[int] = None,
+) -> str:
+    """Demande à l'IA un scénario JSON, puis le rend dans un moteur HTML fiable."""
+    from services.ai_engine import call_llm, clean_json_output
+
+    language = (course.get("language") or "fr").lower()
+    lang_rule = (
+        "Tout le texte doit être en arabe soigné." if language == "ar"
+        else ("All text must be in English." if language == "en" else "Tout le texte doit être en français soigné.")
+    )
+    prompt = f"""Tu conçois un laboratoire interactif pédagogique pour un élève.
+Matière : {course.get('subject') or 'Général'}
+Titre : {course.get('title') or 'Cours'}
+{lang_rule}
+
+CONTENU :
+{(summary_markdown or '')[:2200]}
+{(mindmap_markdown or '')[:1800]}
+
+Renvoie UNIQUEMENT un JSON valide, sans texte autour, avec exactement cette structure :
+{{
+  "title": "...",
+  "intro": "Une phrase d'accroche",
+  "cards": [{{"term":"...", "detail":"..."}}],
+  "steps": [{{"title":"Étape ...", "text":"explication courte", "visual":"un emoji", "tip":"conseil"}}],
+  "choices": [{{"label":"Et si ... ?", "result":"ce qui se passe", "icon":"emoji"}}],
+  "quiz": [{{"question":"...", "options":["A","B","C"], "answer_index":0, "explanation":"..."}}]
+}}
+Contraintes : 3 à 5 étapes, 3 à 5 cartes, 3 choix, 3 à 4 questions. Aucune réponse hors JSON.
+"""
+    try:
+        raw = call_llm(
+            prompt,
+            system_instruction="Tu es un concepteur de simulations pédagogiques. Tu produis uniquement du JSON strict, exact et complet.",
+            json_mode=True,
+            temperature=0.4,
+            user_id=user_id,
+            max_tokens=6500,
+        )
+        spec = json.loads(clean_json_output(raw))
+        if isinstance(spec, dict):
+            return build_safe_simulation(course, mindmap_markdown, summary_markdown, quiz, ai_spec=spec)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning("Simulation IA indisponible, repli sur le parcours local : %s", e)
+    return build_safe_simulation(course, mindmap_markdown, summary_markdown, quiz)

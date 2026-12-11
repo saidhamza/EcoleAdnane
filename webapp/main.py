@@ -85,7 +85,7 @@ def _subject_options(course: Optional[Dict[str, Any]] = None) -> List[str]:
     return list(dict.fromkeys([current, *COURSE_SUBJECT_OPTIONS])) if current else COURSE_SUBJECT_OPTIONS
 from services.explanatory_guide_engine import generate_complete_explanatory_guide
 from services.story_engine import generate_complete_story_and_pdf
-from services.simulation_engine import build_safe_simulation
+from services.simulation_engine import build_safe_simulation, generate_ai_simulation_html
 from services.voice_manager import get_server_tts_audio_base64
 from webapp.presenters import parse_concept_map
 from webapp.learning_plan import build_learning_plan
@@ -899,11 +899,12 @@ def _run_create(kind: str, course: Dict[str, Any], user_id: int, job_id: Optiona
                 user_id=user_id,
             )
         else:
-            simulation_html = build_safe_simulation(
+            simulation_html = generate_ai_simulation_html(
                 course,
                 get_course_mindmap(course["id"]) or course.get("mindmap_code") or "",
                 course.get("summary_markdown") or "",
                 get_latest_quiz(course["id"], user_id=user_id),
+                user_id=user_id,
             )
             if not simulation_html or len(simulation_html) < 200:
                 raise RuntimeError("La simulation générée est incomplète.")

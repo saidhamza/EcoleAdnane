@@ -180,7 +180,7 @@ class WebAppTests(unittest.TestCase):
         page = _client(token).get(f"/courses/{cid}?tab=tutor")
         self.assertEqual(page.status_code, 200)
         self.assertIn("Tuteur socratique", page.text)
-        self.assertIn("Mode socratique", page.text)
+        self.assertIn("réponses audio", page.text)
         history = get_chat_history(cid, user_id=student["id"])
         self.assertEqual(len(history), 2)
         self.assertEqual(history[0]["content"], "Comment faire ?")
