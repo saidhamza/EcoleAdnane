@@ -17,6 +17,7 @@ class SimulationEngineTests(unittest.TestCase):
             "intro": "Découvre comment un volcan entre en éruption.",
             "cards": [{"term": "Magma", "detail": "Roche fondue sous terre."}],
             "steps": [{"title": "La pression monte", "text": "Le magma cherche une sortie.", "visual": "🌋", "tip": "Observe la pression."}],
+            "simulator": {"kind": "graph", "title": "Pression et profondeur", "instructions": "Fais varier la profondeur.", "min": 0, "max": 100, "step": 1, "value": 20, "formula": "sqrt(x)", "output_label": "Pression", "unit": "bar"},
             "choices": [{"label": "Et si la pression augmente ?", "result": "L'éruption devient plus forte.", "icon": "💥"}],
             "quiz": [{"question": "Qu'est-ce que le magma ?", "options": ["Une roche fondue", "De l'eau"], "answer_index": 0, "explanation": "C'est une roche fondue."}],
         }
@@ -27,6 +28,8 @@ class SimulationEngineTests(unittest.TestCase):
         self.assertIn("La pression monte", html)
         self.assertIn("L'éruption devient plus forte.", html)
         self.assertIn("quiz-q", html)
+        self.assertIn("sim-canvas", html)
+        self.assertIn("sqrt(x)", html)
 
     def test_invalid_ai_json_falls_back_to_safe_engine(self):
         with patch("services.ai_engine.call_llm", return_value="ceci n'est pas du JSON"):

@@ -132,6 +132,36 @@ def build_safe_simulation(
                 "visual": str(step.get("visual") or "✨")[:8],
                 "tip": _clean(str(step.get("tip") or "")),
             })
+        sim = ai_spec.get("simulator")
+        if isinstance(sim, dict) and str(sim.get("formula") or "").strip():
+            try:
+                sim_min = float(sim.get("min", 0))
+                sim_max = float(sim.get("max", 10))
+                sim_value = float(sim.get("value", sim_min))
+                sim_step = float(sim.get("step", 1)) or 1
+            except (TypeError, ValueError):
+                sim_min, sim_max, sim_value, sim_step = 0.0, 10.0, 1.0, 0.1
+            if sim_max <= sim_min:
+                sim_max = sim_min + 10
+            sim_value = max(sim_min, min(sim_max, sim_value))
+            sim_kind = str(sim.get("kind") or "graph").lower()
+            if sim_kind not in {"graph", "square", "number_line"}:
+                sim_kind = "graph"
+            slides.append({
+                "kind": "simulator",
+                "title": _clean(str(sim.get("title") or "Simulateur")),
+                "instructions": _clean(str(sim.get("instructions") or "")),
+                "sim": {
+                    "kind": sim_kind,
+                    "min": sim_min,
+                    "max": sim_max,
+                    "value": sim_value,
+                    "step": sim_step,
+                    "formula": str(sim.get("formula") or "x")[:120],
+                    "output_label": _clean(str(sim.get("output_label") or "Résultat")),
+                    "unit": _clean(str(sim.get("unit") or "")),
+                },
+            })
         choices = []
         for c in (ai_spec.get("choices") or [])[:5]:
             if isinstance(c, dict):
@@ -228,6 +258,11 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
 .choice-btn span {{ font-size:1.3rem; }}
 .choice-result {{ display:none; margin-top:12px; padding:13px; border-radius:11px; background:rgba(52,211,153,.1); border:1px solid rgba(52,211,153,.28); color:var(--text); line-height:1.6; }}
 .choice-result.show {{ display:block; }}
+.sim-controls {{ display:flex; align-items:center; gap:10px; margin:12px 0; padding:10px 12px; border-radius:11px; background:var(--soft); border:1px solid var(--line); }}
+.sim-controls input[type=range] {{ flex:1; accent-color:var(--blue); }}
+.sim-controls output {{ min-width:54px; text-align:right; font-weight:800; color:var(--amber); }}
+.sim-canvas {{ width:100%; max-height:380px; border-radius:12px; border:1px solid var(--line); display:block; }}
+.sim-result {{ margin-top:10px; text-align:center; font-size:1.15rem; font-weight:800; color:var(--green); }}
 @media(max-width:640px) {{ .grid, .choice-grid {{ grid-template-columns:1fr; }} .hero {{ padding:18px; }} }}
 </style>
 </head>
@@ -269,6 +304,8 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
       const visual = document.createElement('div'); visual.className = 'visual-big'; visual.textContent = s.visual || '✨'; wrap.appendChild(visual);
       const body = document.createElement('p'); body.className = 'step-body'; body.textContent = s.body || ''; wrap.appendChild(body);
       if (s.tip) {{ const tip = document.createElement('div'); tip.className = 'step-tip'; tip.textContent = s.tip; wrap.appendChild(tip); }}
+    }} else if (s.kind === 'simulator') {{
+      renderSimulator(wrap, s);
     }} else if (s.kind === 'choice') {{
       const p = document.createElement('p'); p.className = 'hint'; p.textContent = SIM_LABELS.choices; wrap.appendChild(p);
       const grid = document.createElement('div'); grid.className = 'choice-grid';
@@ -329,6 +366,104 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
     el.addEventListener('click', () => el.classList.toggle('open'));
     return el;
   }}
+  function evaluator(expr) {{
+    let src = String(expr || 'x').replace(/√/g, 'sqrt').replace(/×/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi');
+    const tokens = src.match(/\\d*\\.?\\d+|[a-zA-Z]+|[+\\-*/^()]/g) || [];
+    let pos = 0;
+    function peek() {{ return tokens[pos]; }}
+    function take() {{ return tokens[pos++]; }}
+    function parseExpr() {{
+      let v = parseTerm();
+      while (peek() === '+' || peek() === '-') {{ const op = take(); const r = parseTerm(); v = op === '+' ? v + r : v - r; }}
+      return v;
+    }}
+    function parseTerm() {{
+      let v = parseFactor();
+      while (peek() === '*' || peek() === '/') {{ const op = take(); const r = parseFactor(); v = op === '*' ? v * r : v / r; }}
+      return v;
+    }}
+    function parseFactor() {{
+      let base = parsePrimary();
+      if (peek() === '^') {{ take(); base = Math.pow(base, parseFactor()); }}
+      return base;
+    }}
+    function parsePrimary() {{
+      const tok = take();
+      if (tok === undefined) return NaN;
+      if (tok === '(') {{ const v = parseExpr(); if (peek() === ')') take(); return v; }}
+      if (tok === '-') return -parsePrimary();
+      if (/^\\d/.test(tok)) return Number(tok);
+      if (tok === 'x') return Number(xValue);
+      if (tok.toLowerCase() === 'pi') return Math.PI;
+      if (tok.toLowerCase() === 'e') return Math.E;
+      const name = tok.toLowerCase();
+      const fn = {{ sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, log: Math.log, exp: Math.exp, abs: Math.abs, floor: Math.floor, round: Math.round }}[name];
+      if (fn && peek() === '(') {{ take(); const v = parseExpr(); if (peek() === ')') take(); return fn(v); }}
+      return NaN;
+    }}
+    let xValue = 0;
+    return (x) => {{ xValue = x; pos = 0; try {{ const v = parseExpr(); return Number.isFinite(v) ? v : NaN; }} catch (e) {{ return NaN; }} }};
+  }}
+  function renderSimulator(wrap, s) {{
+    const sim = s.sim || {{}};
+    const intro = document.createElement('p'); intro.className = 'hint'; intro.textContent = s.instructions || '';
+    wrap.appendChild(intro);
+    const controls = document.createElement('div'); controls.className = 'sim-controls';
+    const label = document.createElement('span'); label.textContent = 'x =';
+    const slider = document.createElement('input'); slider.type = 'range'; slider.min = sim.min; slider.max = sim.max; slider.step = sim.step || 0.1; slider.value = sim.value;
+    const val = document.createElement('output'); val.textContent = String(slider.value);
+    controls.appendChild(label); controls.appendChild(slider); controls.appendChild(val);
+    wrap.appendChild(controls);
+    const canvas = document.createElement('canvas'); canvas.className = 'sim-canvas'; wrap.appendChild(canvas);
+    const result = document.createElement('div'); result.className = 'sim-result'; wrap.appendChild(result);
+    const evaluate = evaluator(sim.formula);
+    function draw() {{
+      const x = Number(slider.value); val.textContent = String(x);
+      const out = evaluate(x);
+      result.textContent = (sim.output_label || 'Résultat') + ' = ' + (Number.isFinite(out) ? Math.round(out * 1000) / 1000 : '—') + (sim.unit ? ' ' + sim.unit : '');
+      const ctx = canvas.getContext('2d');
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const w = 640, h = 340;
+      canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.width = '100%'; canvas.style.height = 'auto';
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#111c31'; ctx.fillRect(0, 0, w, h);
+      const pad = 34;
+      const min = Number(sim.min), max = Number(sim.max);
+      if (sim.kind === 'square') {{
+        const side = Math.sqrt(Math.max(0, x));
+        const maxSide = Math.max(1, Math.sqrt(Math.max(1, max)));
+        const size = Math.min(w - 2 * pad, h - 2 * pad) * (side / maxSide);
+        const ox = (w - size) / 2, oy = (h - size) / 2;
+        ctx.fillStyle = 'rgba(79,142,247,.22)'; ctx.fillRect(ox, oy, size, size);
+        ctx.strokeStyle = '#4f8ef7'; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, size, size);
+        ctx.fillStyle = '#e6edf7'; ctx.font = '16px Inter, sans-serif'; ctx.fillText('côté = ' + (Math.round(side * 100) / 100), ox, oy - 9);
+      }} else if (sim.kind === 'number_line') {{
+        const y = h / 2, x0 = pad, x1 = w - pad;
+        ctx.strokeStyle = '#93a4bd'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+        for (let i = 0; i <= 10; i++) {{ const xx = x0 + (x1 - x0) * i / 10; ctx.beginPath(); ctx.moveTo(xx, y - 5); ctx.lineTo(xx, y + 5); ctx.stroke(); }}
+        const px = x0 + (x1 - x0) * ((x - min) / (max - min || 1));
+        ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(px, y, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e6edf7'; ctx.font = '15px Inter, sans-serif'; ctx.fillText('x = ' + x, Math.min(px + 12, w - 80), y - 18);
+      }} else {{
+        const plotW = w - 2 * pad, plotH = h - 2 * pad;
+        const samples = [];
+        for (let i = 0; i <= 120; i++) {{ const xv = min + (max - min) * i / 120; const yv = evaluate(xv); if (Number.isFinite(yv)) samples.push({{ x: xv, y: yv }}); }}
+        const ys = samples.map(p => p.y);
+        let ymin = Math.min(...ys), ymax = Math.max(...ys);
+        if (!Number.isFinite(ymin) || !Number.isFinite(ymax) || ymin === ymax) {{ ymin -= 1; ymax += 1; }}
+        ctx.strokeStyle = 'rgba(148,163,184,.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, h - pad); ctx.lineTo(w - pad, h - pad); ctx.stroke();
+        ctx.strokeStyle = '#4f8ef7'; ctx.lineWidth = 2.5; ctx.beginPath();
+        samples.forEach((p, i) => {{ const px = pad + plotW * ((p.x - min) / (max - min || 1)); const py = h - pad - plotH * ((p.y - ymin) / (ymax - ymin || 1)); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }});
+        ctx.stroke();
+        const px = pad + plotW * ((x - min) / (max - min || 1));
+        const py = h - pad - plotH * ((out - ymin) / (ymax - ymin || 1));
+        ctx.fillStyle = '#34d399'; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+      }}
+    }}
+    slider.addEventListener('input', draw);
+    draw();
+  }}
   prev.addEventListener('click', () => {{ if (index > 0) {{ index--; render(); }} }});
   next.addEventListener('click', () => {{
     if (index === slides.length - 1) {{ index = 0; score = 0; answered = new Set(); render(); return; }}
@@ -371,10 +506,12 @@ Renvoie UNIQUEMENT un JSON valide, sans texte autour, avec exactement cette stru
   "intro": "Une phrase d'accroche",
   "cards": [{{"term":"...", "detail":"..."}}],
   "steps": [{{"title":"Étape ...", "text":"explication courte", "visual":"un emoji", "tip":"conseil"}}],
+  "simulator": {{"kind":"graph|square|number_line", "title":"...", "instructions":"...", "min":0, "max":100, "step":1, "value":16, "formula":"sqrt(x)", "output_label":"√x", "unit":""}},
   "choices": [{{"label":"Et si ... ?", "result":"ce qui se passe", "icon":"emoji"}}],
   "quiz": [{{"question":"...", "options":["A","B","C"], "answer_index":0, "explanation":"..."}}]
 }}
-Contraintes : 3 à 5 étapes, 3 à 5 cartes, 3 choix, 3 à 4 questions. Aucune réponse hors JSON.
+Contraintes : 3 à 5 étapes, 3 à 5 cartes, 3 choix, 3 à 4 questions, et UN simulateur interactif pertinent.
+Le simulateur doit utiliser la variable x, une formule mathématique simple (sqrt, sin, cos, ^, *, /, +, -) et le type graph, square ou number_line. Aucune réponse hors JSON.
 """
     try:
         raw = call_llm(
