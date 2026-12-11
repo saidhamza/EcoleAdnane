@@ -65,6 +65,25 @@ class CoursePreparationTests(unittest.TestCase):
             second = prepare_course_core(self.course_id, self.student["id"])
             self.assertTrue(second["skipped"])
 
+    def test_prepares_global_course_without_owner(self):
+        global_course = save_course(
+            title="Cours global",
+            subject="Physique-Chimie",
+            language="fr",
+            file_path=str(Path(self.temp_dir.name) / "global.pdf"),
+            file_hash="prep_global_hash",
+            file_name="global.pdf",
+            raw_text="Contenu global du cours.",
+            user_id=None,
+        )
+        with patch("services.course_prep.generate_revision_sheet", return_value="## Fiche globale"), \
+             patch("services.course_prep.generate_course_mindmap", return_value="# Carte globale"), \
+             patch("services.course_prep.generate_quiz", return_value=[{"question": "Q"}]):
+            result = prepare_course_core(global_course, None)
+        self.assertTrue(result["summary"])
+        course = get_course_by_id(global_course)
+        self.assertIn("Fiche globale", course["summary_markdown"])
+
     def test_prep_does_not_fail_whole_course_when_one_step_fails(self):
         with patch("services.course_prep.generate_revision_sheet", return_value="## Fiche"), \
              patch("services.course_prep.generate_course_mindmap", side_effect=RuntimeError("boom")), \

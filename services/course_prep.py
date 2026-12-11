@@ -83,7 +83,7 @@ def prepare_course_core(
                 user_id=user_id,
             )
             if summary and summary.strip():
-                update_course_summary(course_id, summary, user_id=user_id)
+                update_course_summary(course_id, summary, user_id=course.get("user_id"))
                 course["summary_markdown"] = summary
                 result["summary"] = True
         except Exception as e:

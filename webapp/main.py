@@ -433,11 +433,12 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
     mindmap = get_course_mindmap(course_id)
     quiz = get_latest_quiz(course_id, user_id=user["id"])
     needs_core = bool(get_openrouter_api_key()) and (not (course.get("summary_markdown") or "").strip() or not mindmap or not quiz) and bool((course.get("raw_text") or "").strip())
-    prep_key = (course_id, user["id"])
+    prep_owner_id = course.get("user_id")
+    prep_key = (course_id, prep_owner_id)
     if needs_core and prep_key not in PREPARING and prep_key not in PREP_ATTEMPTED:
         PREPARING.add(prep_key)
         PREP_ATTEMPTED.add(prep_key)
-        background.add_task(_run_prep, course_id, user["id"])
+        background.add_task(_run_prep, course_id, prep_owner_id)
     preparing = prep_key in PREPARING
     prep_error = TASK_ERRORS.get(f"prep:{course_id}", "") if (needs_core and prep_key not in PREPARING) else ""
     context = dict(
@@ -581,11 +582,15 @@ def refresh_course(course_id: int, request: Request, background: BackgroundTasks
         return redirect
     if not get_openrouter_api_key():
         return _flash_redirect(f"/courses/{course_id}", error="Le service IA n'est pas configuré.")
-    key = (course_id, user["id"])
+    course = get_course_by_id(course_id, user_id=user["id"])
+    if not course:
+        return RedirectResponse("/courses", status_code=303)
+    owner_id = course.get("user_id")
+    key = (course_id, owner_id)
     if key not in PREPARING:
         PREPARING.add(key)
         PREP_ATTEMPTED.add(key)
-        background.add_task(_run_prep, course_id, user["id"])
+        background.add_task(_run_prep, course_id, owner_id)
     return _flash_redirect(f"/courses/{course_id}?tab=learn", message="Préparation relancée.")
 
 
