@@ -1,6 +1,6 @@
 """
 Ecole Adnane - Application Web Multi-Utilisateurs de Révision & Préparation aux Examens 3AC (Maroc)
-100% Python propulsée par Streamlit, SQLite et Google Gemini.
+100% Python propulsée par Streamlit, SQLite et OpenRouter.
 Supporte Google OAuth, premier connecté = Admin, cloisonnement strict par élève,
 sauvegardes étanches et intégration Google Classroom.
 """
@@ -94,6 +94,7 @@ try:
         save_quiz,
         save_quiz_attempt,
         set_user_blocked_status,
+        set_user_approved_status,
         set_user_setting,
         update_course_metadata,
         update_course_summary,
@@ -113,8 +114,6 @@ try:
         get_course_explanatory_guide_pdf,
         save_course_explanatory_guide_pdf,
         ensure_course_pdf_on_disk,
-        is_user_openrouter_allowed,
-        set_user_openrouter_access,
     )
 except ImportError:
     import models.database
@@ -167,6 +166,7 @@ except ImportError:
         save_quiz,
         save_quiz_attempt,
         set_user_blocked_status,
+        set_user_approved_status,
         set_user_setting,
         update_course_metadata,
         update_course_summary,
@@ -186,8 +186,6 @@ except ImportError:
         get_course_explanatory_guide_pdf,
         save_course_explanatory_guide_pdf,
         ensure_course_pdf_on_disk,
-        is_user_openrouter_allowed,
-        set_user_openrouter_access,
     )
     if hasattr(models.database, "get_pedagogical_cycle"):
         get_pedagogical_cycle = models.database.get_pedagogical_cycle
@@ -307,17 +305,14 @@ from services.google_drive_manager import (
 )
 from services.config_manager import (
     get_gemini_api_key,
-    get_user_gemini_api_key,
-    get_user_openai_api_key,
-    save_user_gemini_api_key,
-    save_user_openai_api_key,
-    test_user_gemini_connection,
+    get_openai_api_key,
     get_openrouter_api_key,
-    save_openrouter_api_key,
     get_openrouter_model,
+    migrate_plaintext_secrets,
     save_openrouter_model,
     test_openrouter_connection,
 )
+from services.secret_store import install_log_redaction
 from services.downloader import (
     ingest_pdf_bytes,
     is_classroom_configured,
@@ -345,9 +340,7 @@ try:
         services.voice_manager = importlib.reload(services.voice_manager)
     from services.voice_manager import (
         clean_text_for_speech,
-        generate_chat_mic_injector_html,
         generate_fiche_audio_player_html,
-        generate_mic_speech_html,
         generate_or_get_course_fiche_mp3,
         generate_trophy_celebration_html,
         generate_trophy_sound_wav_base64,
@@ -358,9 +351,7 @@ try:
 except Exception:
     from services.voice_manager import (
         clean_text_for_speech,
-        generate_chat_mic_injector_html,
         generate_fiche_audio_player_html,
-        generate_mic_speech_html,
         generate_or_get_course_fiche_mp3,
         generate_trophy_celebration_html,
         generate_trophy_sound_wav_base64,
@@ -370,7 +361,18 @@ except Exception:
     )
 
 # Initialisation de la base SQLite et migrations
+install_log_redaction()
 init_db()
+try:
+    _secret_migration = migrate_plaintext_secrets()
+    if _secret_migration.get("encrypted") or _secret_migration.get("env_cleaned"):
+        logger.info(
+            "Secrets migrés vers le stockage chiffré : %s valeur(s), %s clé(s) retirée(s) du .env.",
+            _secret_migration.get("encrypted", 0),
+            _secret_migration.get("env_cleaned", 0),
+        )
+except Exception as _e_secret_migration:
+    logger.warning("Migration chiffrée des secrets non appliquée : %s", _e_secret_migration)
 try:
     check_and_auto_heal_on_startup()
 except Exception as _e_init_heal:
@@ -2483,68 +2485,6 @@ def render_mermaid_mindmap(mermaid_code: str, is_ar: bool = False) -> str:
     return render_interactive_mindmap(mermaid_code, is_ar=is_ar)
 
 
-def render_gemini_key_instructions(expanded: bool = False) -> None:
-    """Affiche un guide pas à pas clair et illustré pour obtenir une clé API Google Gemini 100% gratuite."""
-    guide_dir = Path(__file__).parent / "assets" / "guide"
-    step1_img = guide_dir / "gemini_step1_menu.png"
-    step2_img = guide_dir / "gemini_step2_button.png"
-    step3_img = guide_dir / "gemini_step3_table.png"
-
-    with st.expander("💡 Comment obtenir votre clé API Google Gemini (100% Gratuite) ?", expanded=expanded):
-        st.markdown(
-            """
-#### 🔑 Guide pas à pas illustré : Obtenir votre clé API Google Gemini gratuite
-
-Google met à disposition une clé d'accès **100% gratuite** (mention officielle **"Niveau sans frais"**), sans carte bancaire, offrant un quota très généreux pour les cours, les révisions, les fiches express, la dictée vocale et les quiz avec Sanad.
-
----
-##### 1️⃣ Étape 1 : Accéder à la page officielle des clés API
-- Rendez-vous directement sur **[aistudio.google.com/api-keys](https://aistudio.google.com/api-keys)**.
-- Connectez-vous avec votre compte Google (Gmail ordinaire ou compte scolaire).
-- Dans le menu latéral de gauche sous **PROJET**, vérifiez que la section **"Clés API"** est bien sélectionnée :
-            """
-        )
-        if step1_img.exists():
-            st.image(str(step1_img), caption="Menu latéral gauche : PROJET > Clés API", width=240)
-
-        st.markdown(
-            """
----
-##### 2️⃣ Étape 2 : Créer une nouvelle clé API
-- En haut à droite de l'écran, cliquez sur le bouton :
-            """
-        )
-        if step2_img.exists():
-            st.image(str(step2_img), caption="Bouton en haut à droite : Créer une clé API", width=220)
-
-        st.markdown(
-            """
-- Dans la boîte de dialogue qui s'affiche, choisissez **"Créer une clé API dans un nouveau projet"** (ou sélectionnez un projet existant).
-- La clé sera créée instantanément en quelques secondes.
-
----
-##### 3️⃣ Étape 3 : Copier votre clé API générée
-- La fenêtre **"Détails de la clé API"** s'affiche avec votre nouvelle clé secrète.
-- Cliquez directement sur le bouton **"Copier la clé"** en bas à droite (indiqué par la flèche rouge) ou sur l'icône de copie 📋 à côté de votre clé :
-            """
-        )
-        if step3_img.exists():
-            st.image(str(step3_img), caption="Fenêtre Détails de la clé API : cliquez sur 'Copier la clé' (flèche rouge) ou l'icône 📋", use_container_width=True)
-
-        st.markdown(
-            """
----
-##### 4️⃣ Étape 4 : Activer votre clé dans Ecole Adnane
-- Revenez sur cette page ci-dessous.
-- Collez votre clé dans le champ prévu et cliquez sur **"💾 Enregistrer la clé"**.
-- Cliquez ensuite sur **"🔍 Tester ma connexion Gemini"** pour valider : le badge vert s'allumera immédiatement !
-
-> 💡 **Pourquoi une clé individuelle ?**  
-> Chaque élève dispose ainsi de son propre quota gratuit et indépendant. Vos échanges avec le tuteur Sanad, la dictée vocale et vos révisions ne risquent jamais d'être ralentis par les autres utilisateurs.
-            """
-        )
-
-
 def render_classroom_credentials_instructions(expanded: bool = False) -> None:
     """Affiche un guide pas à pas pour créer et télécharger credentials.json Google Classroom."""
     with st.expander("💡 Comment obtenir votre fichier credentials.json Google Classroom (Tutoriel pas à pas) ?", expanded=expanded):
@@ -2889,6 +2829,10 @@ if not st.session_state.get("is_authenticated"):
 
             # CAS 2 : CONNEXION DES ÉLÈVES (total_users > 0) -> INTERFACE 100% SIMPLE
             else:
+                st.info(
+                    "📝 **Nouvelle inscription :** après votre connexion Google, votre compte devra être approuvé "
+                    "par l'administrateur avant de pouvoir accéder aux cours."
+                )
                 target_redirect = default_redirect
                 auth_url = get_google_auth_url(redirect_uri=target_redirect)
 
@@ -3063,6 +3007,13 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 logout_user()
                 st.rerun()
             st.stop()
+        elif reason == "pending":
+            st.warning("⏳ **Votre compte est en attente de validation par l'administrateur.**")
+            st.info("Vous pourrez accéder à vos cours dès que l'administrateur aura approuvé votre inscription. Aucune action de votre part n'est nécessaire pour le moment.")
+            if st.button("🚪 Se déconnecter", type="primary"):
+                logout_user()
+                st.rerun()
+            st.stop()
         else:
             logout_user()
             st.rerun()
@@ -3078,21 +3029,18 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
     user_role = current_user.get("role", "student")
     is_admin = user_role == "admin"
 
-    # Synchronisation continue du token de session (query param & cookie) pour résistance absolue au refresh F5
+    # Synchronisation continue du cookie de session (jamais dans l'URL) pour résistance au refresh F5
     session_token = st.session_state.get("session_token")
     if session_token:
-        try:
-            if st.query_params.get("session") != session_token:
-                st.query_params["session"] = session_token
-        except Exception:
-            pass
         st.components.v1.html(
             f"""
             <script>
             try {{
-                window.parent.document.cookie = "ea_session={session_token}; path=/; max-age=2592000; SameSite=Lax";
+                const secure = (window.parent.location.protocol === 'https:') ? '; Secure' : '';
+                window.parent.document.cookie = "ea_session={session_token}; path=/; max-age=2592000; SameSite=Lax" + secure;
             }} catch(e) {{
-                document.cookie = "ea_session={session_token}; path=/; max-age=2592000; SameSite=Lax";
+                const secure = (location.protocol === 'https:') ? '; Secure' : '';
+                document.cookie = "ea_session={session_token}; path=/; max-age=2592000; SameSite=Lax" + secure;
             }}
             </script>
             """,
@@ -3200,12 +3148,9 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 key="topnav_student",
             )
 
-    # Indicateur IA pour l'utilisateur actif
-    user_api_key = get_user_gemini_api_key(active_user_id)
-    if is_global_admin_view and not user_api_key:
-        user_api_key = get_gemini_api_key()
-    has_openrouter_access = is_user_openrouter_allowed(active_user_id) and bool(get_openrouter_api_key())
-    ai_ok = bool(user_api_key or has_openrouter_access)
+    # Indicateur IA : clé OpenRouter unique configurée côté serveur
+    ai_ok = bool(get_openrouter_api_key())
+    transcription_ok = bool(get_gemini_api_key() or get_openai_api_key())
 
     # Menu profil (popover) : tout le secondaire y est rangé
     with c_user:
@@ -3236,18 +3181,11 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             if ai_ok:
                 render_html(
                     '<div class="ai-status-pill"><span class="ai-pulse-dot"></span>'
-                    f'<span>Tuteur IA actif · {"Gemini" if user_api_key else "OpenRouter"}</span></div>'
+                    '<span>Tuteur IA actif · OpenRouter (serveur)</span></div>'
                 )
             else:
-                render_html('<div class="ai-status-pill warn"><span>🔑 Clé IA non configurée</span></div>')
-                if not is_admin:
-                    st.caption("👉 Clé gratuite sur [Google AI Studio](https://aistudio.google.com/api-keys).")
-                    new_st_key = st.text_input("Clé Gemini :", type="password", key="sidebar_student_gemini_key", placeholder="AIzaSy...")
-                    if st.button("Enregistrer ma clé", key="sidebar_save_gemini_btn", use_container_width=True):
-                        if new_st_key:
-                            save_user_gemini_api_key(active_user_id, new_st_key)
-                            st.success("Clé enregistrée !")
-                            st.rerun()
+                render_html('<div class="ai-status-pill warn"><span>⚙️ Service IA non configuré côté serveur</span></div>')
+                st.caption("L'administrateur doit définir `OPENROUTER_API_KEY` sur le serveur. Aucune clé personnelle n'est demandée aux élèves.")
 
             _is_dark = current_theme == "dark"
             if st.button("☀️ Thème clair" if _is_dark else "🌙 Thème sombre", key="sidebar_theme_btn", use_container_width=True):
@@ -3380,14 +3318,16 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
         all_users = list_users()
 
         # Cartes métriques
-        m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+        m_col1, m_col2, m_col3, m_col4, m_col5 = st.columns(5)
         with m_col1:
             st.metric("Total Utilisateurs", len(all_users))
         with m_col2:
             st.metric("Élèves Actifs", kpis.get("active_students", 0))
         with m_col3:
-            st.metric("Comptes Suspendus", kpis.get("blocked_students", 0))
+            st.metric("En Attente", kpis.get("pending_students", 0))
         with m_col4:
+            st.metric("Comptes Suspendus", kpis.get("blocked_students", 0))
+        with m_col5:
             st.metric("Administrateurs", kpis.get("total_admins", 0))
 
         st.divider()
@@ -3399,7 +3339,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
         with f_col2:
             role_filter = st.selectbox("Filtrer par rôle :", ["Tous", "Élèves", "Administrateurs"], key="user_role_filter")
         with f_col3:
-            status_filter = st.selectbox("Filtrer par statut :", ["Tous", "Actifs uniquement", "Suspendus uniquement"], key="user_status_filter")
+            status_filter = st.selectbox("Filtrer par statut :", ["Tous", "En attente de validation", "Actifs uniquement", "Suspendus uniquement"], key="user_status_filter")
 
         filtered_users = all_users
         if search_query:
@@ -3410,7 +3350,9 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             filtered_users = [u for u in filtered_users if u["role"] == "admin"]
 
         if status_filter == "Actifs uniquement":
-            filtered_users = [u for u in filtered_users if u.get("is_blocked", 0) == 0]
+            filtered_users = [u for u in filtered_users if u.get("is_blocked", 0) == 0 and u.get("is_approved", 1) == 1]
+        elif status_filter == "En attente de validation":
+            filtered_users = [u for u in filtered_users if u.get("is_approved", 1) == 0]
         elif status_filter == "Suspendus uniquement":
             filtered_users = [u for u in filtered_users if u.get("is_blocked", 0) == 1]
 
@@ -3425,17 +3367,21 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             u_id = u["id"]
             is_self = (u_id == logged_in_user_id)
             is_u_blocked = (u.get("is_blocked", 0) == 1)
+            is_u_pending = (u.get("is_approved", 1) == 0)
             is_u_admin = (u["role"] == "admin")
 
-            is_u_or_allowed = is_user_openrouter_allowed(u_id)
-            or_badge = " | 🌐 OpenRouter" if is_u_or_allowed else ""
-            status_badge = "🔴 Suspendu" if is_u_blocked else "🟢 Actif"
+            if is_u_pending:
+                status_badge = "🟠 En attente de validation"
+            elif is_u_blocked:
+                status_badge = "🔴 Suspendu"
+            else:
+                status_badge = "🟢 Actif"
             u_cycle = get_pedagogical_cycle(u.get("age"), level=u.get("level"))
             role_badge = "👑 Administrateur" if is_u_admin else u_cycle["badge_text"]
             self_tag = " *(Votre compte)*" if is_self else ""
 
             u_medal = "" if is_u_admin else f"{_ranks_map.get(u_id, {}).get('emoji', '🌱')} "
-            expander_title = f"{role_badge} — {u_medal}**{u['name']}** (`{u['email']}`) | {status_badge}{or_badge}{self_tag}"
+            expander_title = f"{role_badge} — {u_medal}**{u['name']}** (`{u['email']}`) | {status_badge}{self_tag}"
             with st.expander(expander_title, expanded=False):
                 col_u0, col_u1, col_u2, col_u3 = st.columns([2.5, 2, 2, 2.5])
 
@@ -3484,10 +3430,20 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                             else:
                                 st.error(msg)
 
-                # 2. Statut (Bloquer / Débloquer)
+                # 2. Statut (Approbation / Blocage)
                 with col_u2:
                     st.markdown("##### 🛡️ Statut d'accès")
-                    if is_u_blocked:
+                    if is_u_pending:
+                        st.caption("Compte en attente de validation. L'élève ne peut pas encore utiliser l'application.")
+                        if st.button("✅ Approuver l'inscription", key=f"btn_approve_{u_id}", type="primary"):
+                            ok, msg = set_user_approved_status(u_id, is_approved=True, requesting_admin_id=logged_in_user_id)
+                            if ok:
+                                st.success(msg)
+                                st.rerun()
+                            else:
+                                st.error(msg)
+                        st.caption("Pour refuser l'inscription, utilisez la suppression définitive.")
+                    elif is_u_blocked:
                         st.caption("Compte actuellement **suspendu**.")
                         if st.button("✅ Réactiver le compte", key=f"btn_unblock_{u_id}", type="secondary"):
                             ok, msg = set_user_blocked_status(u_id, is_blocked=False, requesting_admin_id=logged_in_user_id)
@@ -3509,7 +3465,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                                 else:
                                     st.error(msg)
 
-                # 3. Suppression définitive
+                # 3. Suppression définitive (y compris un compte en attente)
                 with col_u3:
                     st.markdown("##### 🗑️ Suppression Définitive")
                     if is_self:
@@ -3519,6 +3475,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                             st.warning(f"La suppression du compte de **{u['name']}** est **DÉFINITIVE ET IRRÉVERSIBLE**.")
                             st.write("- Tous ses cours, fiches de révision et quiz seront effacés.")
                             st.write("- L'ensemble de ses fichiers PDF sur le disque seront supprimés.")
+                            if is_u_pending:
+                                st.write("- Ce compte est en attente : il n'a encore aucun contenu.")
                             confirm_check = st.checkbox("Je confirme la suppression définitive", key=f"confirm_del_{u_id}")
                             if st.button("💥 Confirmer la suppression définitive", key=f"btn_del_{u_id}", type="primary", disabled=not confirm_check):
                                 ok, msg = delete_user_account(u_id, requesting_admin_id=logged_in_user_id)
@@ -3527,29 +3485,6 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                                     st.rerun()
                                 else:
                                     st.error(msg)
-
-                # 4. Attribution de la clé OpenRouter globale
-                st.markdown("---")
-                col_u_or1, col_u_or2 = st.columns([3, 1])
-                with col_u_or1:
-                    st.markdown("##### 🌐 Accès à la Clé OpenRouter de l'École (Simulations & BD Animées)")
-                    st.caption(
-                        "Autorise cet utilisateur à bénéficier de la clé OpenRouter globale de l'administrateur sans qu'il ait besoin "
-                        "de renseigner sa propre clé personnelle."
-                    )
-                with col_u_or2:
-                    current_or_status = is_user_openrouter_allowed(u_id)
-                    label_or = "🌐 Accès accordé" if current_or_status else "🔒 Accès refusé"
-                    new_or_status = st.checkbox(
-                        label_or,
-                        value=current_or_status,
-                        key=f"cb_or_access_{u_id}",
-                        help="Cochez pour faire bénéficier cet élève de la clé OpenRouter de l'école.",
-                    )
-                    if new_or_status != current_or_status:
-                        set_user_openrouter_access(u_id, new_or_status)
-                        st.success(f"Accès OpenRouter mis à jour pour {u['name']} !")
-                        st.rerun()
 
                 if not is_u_admin:
                     st.divider()
@@ -3573,76 +3508,37 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
     # -----------------------------------------------------------------------
     elif is_global_admin_view and menu == "⚙️ Configuration Système & Sauvegardes":
         st.title("⚙️ Configuration Système & Sauvegarde Globale")
-        st.markdown("Gestion des accès API de secours, sauvegarde intégrale de la plateforme et maintenance.")
+        st.markdown("Service IA centralisé, sauvegarde intégrale de la plateforme et maintenance.")
 
-        st.markdown("### 🔑 Clé API Google Gemini (Administrateur)")
-        current_admin_key = get_user_gemini_api_key(logged_in_user_id) or get_gemini_api_key() or ""
-        col_ak1, col_ak2 = st.columns([3, 1])
-        with col_ak1:
-            new_admin_key = st.text_input(
-                "Clé API Google Gemini personnelle :",
-                value=current_admin_key,
-                type="password",
-                placeholder="AIzaSy...",
-                help="Clé gratuite issue de https://aistudio.google.com/api-keys",
-            )
-        with col_ak2:
-            st.write("")
-            st.write("")
-            if st.button("💾 Enregistrer la clé", type="primary", use_container_width=True, key="save_admin_gemini_btn"):
-                if new_admin_key:
-                    save_user_gemini_api_key(logged_in_user_id, new_admin_key)
-                    st.success("Clé API enregistrée !")
-                    st.rerun()
-
-        if st.button("🔍 Tester la connectivité Gemini (Admin)", key="test_admin_gemini_btn"):
-            with st.spinner("Test en cours..."):
-                res = test_user_gemini_connection(logged_in_user_id)
-                if res["success"]:
-                    st.success(f"✅ {res['message']}")
-                else:
-                    st.error(f"❌ {res['error']}")
-
-        render_gemini_key_instructions(expanded=not bool(current_admin_key))
-
-        st.divider()
-
-        st.markdown("### 🌐 Clé API OpenRouter Globale (Moteur Avancé & Simulations)")
+        st.markdown("### 🤖 Service IA (clé OpenRouter côté serveur)")
         st.caption(
-            "Cette clé est configurée exclusivement par l'administrateur. Vous pouvez l'affecter sélectivement aux élèves "
-            "de votre choix depuis **'👥 Gestion Utilisateurs'** pour leur permettre de bénéficier des simulations animées sans clé personnelle."
+            "La clé IA est définie uniquement sur le serveur via la variable d'environnement `OPENROUTER_API_KEY` "
+            "(ou dans `.env` / Streamlit Secrets). Elle n'est jamais saisie ni affichée dans le navigateur."
         )
-
-        current_or_key = get_openrouter_api_key() or ""
-        current_or_model = get_openrouter_model()
-
-        col_or1, col_or2 = st.columns([3, 1])
-        with col_or1:
-            new_or_key = st.text_input(
-                "Clé API OpenRouter Globale :",
-                value=current_or_key,
-                type="password",
-                placeholder="sk-or-v1-...",
-                help="Clé OpenRouter globale d'administration.",
-                key="input_admin_openrouter_key",
+        server_or_configured = bool(get_openrouter_api_key())
+        if server_or_configured:
+            st.success("🟢 Clé OpenRouter serveur détectée. Tous les élèves approuvés utilisent cette clé de façon centralisée.")
+        else:
+            st.error(
+                "🔴 Aucune clé OpenRouter détectée côté serveur. Définissez `OPENROUTER_API_KEY` dans l'environnement "
+                "du service puis redémarrez l'application. Les fonctions IA resteront indisponibles jusque-là."
             )
-        with col_or2:
-            st.write("")
-            st.write("")
-            if st.button("💾 Enregistrer OpenRouter", type="primary", use_container_width=True, key="save_admin_or_btn"):
-                if new_or_key.strip():
-                    save_openrouter_api_key(new_or_key.strip())
-                    st.success("Clé OpenRouter enregistrée avec succès !")
-                    st.rerun()
+        st.code("OPENROUTER_API_KEY=sk-or-v1-...", language="bash")
+        st.caption("🔐 La clé n'est jamais transmise aux élèves et n'est pas incluse dans les sauvegardes.")
+        st.caption("🖼️ Images générées via OpenRouter (modèle image configurable).")
+
+        current_or_model = get_openrouter_model()
 
         col_or_mod1, col_or_mod2 = st.columns([3, 1])
         with col_or_mod1:
             model_options = [
+                "deepseek/deepseek-v4-flash",
+                "deepseek/deepseek-v4.1-flash",
+                "deepseek/deepseek-chat",
+                "google/gemini-3.5-flash",
+                "google/gemini-3.5-flash-lite",
                 "meta-llama/llama-3.3-70b-instruct",
                 "openai/gpt-4o-mini",
-                "google/gemini-2.5-flash",
-                "anthropic/claude-3-haiku",
-                "deepseek/deepseek-chat",
             ]
             default_mod_idx = model_options.index(current_or_model) if current_or_model in model_options else 0
             selected_or_model = st.selectbox(
@@ -3659,7 +3555,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             st.write("")
             if st.button("🔍 Tester OpenRouter", key="test_admin_or_btn", use_container_width=True):
                 with st.spinner("Test OpenRouter en cours..."):
-                    res_or = test_openrouter_connection(new_or_key or current_or_key, selected_or_model)
+                    res_or = test_openrouter_connection(None, selected_or_model)
                     if res_or["success"]:
                         st.success(f"✅ {res_or['message']}")
                     else:
@@ -4674,8 +4570,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             if not fiche_md:
                 btn_gen_fiche = "⚡ توليد بطاقة المراجعة المركزة بالذكاء الاصطناعي" if is_ar else ("⚡ Generate AI Revision Sheet" if is_en else "⚡ Générer la Fiche Express avec l'IA")
                 if st.button(btn_gen_fiche, type="primary"):
-                    if not user_api_key:
-                        st.error("⚠️ Clé API Gemini requise. Obtenez votre clé 100% gratuite sur [Google AI Studio](https://aistudio.google.com/api-keys) et activez-la dans **⚙️ Paramètres** ou la barre latérale." if not is_en else "⚠️ Gemini API key required. Get your free key on [Google AI Studio](https://aistudio.google.com/api-keys) and configure it in **⚙️ Settings** or the sidebar.")
+                    if not ai_ok:
+                        st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur." if not is_en else "⚠️ AI service is not configured on the server. Contact the administrator.")
                     else:
                         with st.spinner("Génération de la fiche express..." if not is_en else "Generating revision sheet..."):
                             generated_summary = generate_revision_sheet(
@@ -4739,8 +4635,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     if get_arabic_tashkeel_ratio(fiche_md) < 0.40:
                         st.info("💡 بطاقة المراجعة غير مشكولة بالكامل بالحركات. يمكنك ضبطها بضغطة زر واحدة لتسهيل القراءة والنطق الصوتي السليم.")
                         if st.button("🔤 ضبط وتشكيل النص بالحركات التامة", key=f"btn_vocalize_{current_course['id']}", type="secondary"):
-                            if not user_api_key:
-                                st.error("⚠️ Clé API Gemini requise.")
+                            if not ai_ok:
+                                st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur.")
                             else:
                                 with st.spinner("جاري ضبط وتشكيل النص بالحركات التامة..."):
                                     vocalized = diacritize_arabic_text(fiche_md, user_id=active_user_id)
@@ -4763,8 +4659,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 with col_regen:
                     regen_label = "🔄 إعادة توليد بطاقة المراجعة" if is_ar else ("🔄 Regenerate Revision Sheet" if is_en else "🔄 Régénérer la Fiche Express")
                     if st.button(regen_label, key=f"btn_regen_fiche_{current_course['id']}"):
-                        if not user_api_key:
-                            st.error("⚠️ Clé API Gemini requise. Obtenez votre clé 100% gratuite sur [Google AI Studio](https://aistudio.google.com/api-keys) et activez-la dans **⚙️ Paramètres** ou la barre latérale." if not is_en else "⚠️ Gemini API key required. Get your free key on [Google AI Studio](https://aistudio.google.com/api-keys) and configure it in **⚙️ Settings** or the sidebar.")
+                        if not ai_ok:
+                            st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur." if not is_en else "⚠️ AI service is not configured on the server. Contact the administrator.")
                         else:
                             with st.spinner("Régénération..." if not is_en else "Regenerating..."):
                                 generated_summary = generate_revision_sheet(
@@ -4836,8 +4732,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     else ("💡 No mind map generated for this course yet. Click below to generate it instantly." if is_en else "💡 Ce cours ne possède pas encore de carte mentale interactive. Cliquez sur le bouton ci-dessous pour la générer en quelques secondes.")
                 )
                 if st.button(btn_gen_map, type="primary", key=f"btn_gen_mindmap_{current_course['id']}"):
-                    if not user_api_key:
-                        st.error("⚠️ Clé API Gemini requise." if not is_ar and not is_en else ("⚠️ يلزم مفتاح Gemini API." if is_ar else "⚠️ Gemini API key required."))
+                    if not ai_ok:
+                        st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur." if not is_ar and not is_en else ("⚠️ خدمة الذكاء الاصطناعي غير مُهيأة على الخادم. اتصل بالمسؤول." if is_ar else "⚠️ AI service is not configured on the server. Contact the administrator."))
                     else:
                         spin_msg = "جاري إنشاء الخريطة الذهنية..." if is_ar else ("Generating mind map..." if is_en else "Génération de la carte mentale...")
                         with st.spinner(spin_msg):
@@ -4874,8 +4770,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 with col_map_actions1:
                     regen_map_label = "🔄 إعادة توليد الخريطة الذهنية" if is_ar else ("🔄 Regenerate Mind Map" if is_en else "🔄 Régénérer la Carte Mentale")
                     if st.button(regen_map_label, key=f"btn_regen_mindmap_{current_course['id']}"):
-                        if not user_api_key:
-                            st.error("⚠️ Clé API Gemini requise." if not is_en else "⚠️ Gemini API key required.")
+                        if not ai_ok:
+                            st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur." if not is_en else "⚠️ AI service is not configured on the server. Contact the administrator.")
                         else:
                             with st.spinner("Régénération de la carte mentale..." if not is_en else "Regenerating..."):
                                 course_content = current_course.get("summary_markdown") or current_course.get("raw_text") or ""
@@ -4905,7 +4801,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 st.caption("Automatic local diagnostic (0 AI quota used) tracking your understanding based on quiz attempts and tutor chats.")
             else:
                 st.markdown("### 🎯 Suivi de l'Assimilation des Notions Clés")
-                st.caption("Diagnostic pédagogique automatique (100% local, 0 jeton Gemini consommé) mesurant la maîtrise de chaque notion grâce aux quiz et échanges avec Sanad.")
+                st.caption("Diagnostic pédagogique automatique (100% local, 0 jeton IA consommé) mesurant la maîtrise de chaque notion grâce aux quiz et échanges avec Sanad.")
 
             # Évaluation locale synchronisée
             mastery_data = evaluate_and_sync_concept_mastery(active_user_id, current_course["id"])
@@ -5225,7 +5121,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                             if st.button("🔄 Tout Régénérer en 1 clic (Scénario + Peintures + PDF)" if not is_ar else "🔄 إعادة إنشاء الألبوم بالكامل (بنقرة واحدة)", key=f"btn_regen_all_{course_id}", type="primary"):
                                 with st.status("Régénération complète de l'album..." if not is_ar else "جارٍ إعادة إنشاء الألبوم بالكامل...", expanded=True) as status_box:
                                     try:
-                                        p_url, h_url = generate_complete_story_and_pdf(
+                                        scen, p_url, h_url = generate_complete_story_and_pdf(
                                             course_id=course_id,
                                             course_text=course_raw,
                                             subject=course_subj,
@@ -5317,7 +5213,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                     if st.button(btn_label, type="primary", use_container_width=True, key=f"btn_single_generate_{course_id}"):
                         with st.status("Génération de l'Album d'Histoire en cours..." if not is_ar else "جارٍ إنشاء كتاب القصة والـ PDF...", expanded=True) as status_box:
                             try:
-                                p_url, h_url = generate_complete_story_and_pdf(
+                                scen, p_url, h_url = generate_complete_story_and_pdf(
                                     course_id=course_id,
                                     course_text=course_raw,
                                     subject=course_subj,
@@ -5364,8 +5260,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
 
             btn_new_quiz = "🎯 توليد اختبار تدريبي جديد (5 أسئلة)" if is_ar else ("🎯 Generate Exam Practice Quiz (5 questions)" if is_en else "🎯 Générer un nouveau quiz d'examen (5 questions)")
             if st.button(btn_new_quiz, type="secondary"):
-                if not user_api_key:
-                    st.error("⚠️ Clé API Gemini requise. Obtenez votre clé 100% gratuite sur [Google AI Studio](https://aistudio.google.com/api-keys) et activez-la dans **⚙️ Paramètres** ou la barre latérale." if not is_en else "⚠️ Gemini API key required. Get your free key on [Google AI Studio](https://aistudio.google.com/api-keys) and configure it in **⚙️ Settings** or the sidebar.")
+                if not ai_ok:
+                    st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur." if not is_en else "⚠️ AI service is not configured on the server. Contact the administrator.")
                 else:
                     with st.spinner("Génération des questions d'examen..." if not is_en else "Generating exam quiz questions..."):
                         quiz_questions = generate_quiz(
@@ -5558,8 +5454,8 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                         )
                     )
                     if st.button(btn_generate_next_quiz, type="primary", key=f"btn_next_quiz_{quiz_id}"):
-                        if not user_api_key:
-                            st.error("⚠️ Clé API Gemini requise.")
+                        if not ai_ok:
+                            st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur.")
                         else:
                             with st.spinner("Génération de nouvelles questions..." if not is_en else "Generating new questions..."):
                                 new_quiz_questions = generate_quiz(
@@ -5744,15 +5640,46 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
             if has_auto_trigger:
                 st.session_state[trigger_auto_key] = False
 
-            # Injection discrète de l'icône micro directement sur le champ st.chat_input à côté du bouton envoyer
-            effective_gemini_key = user_api_key or get_setting("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
-            mic_injector_html = generate_chat_mic_injector_html(
-                language=current_course.get("language", "fr"),
-                widget_id=f"mic_chat_{current_course['id']}",
-                gemini_api_key=effective_gemini_key,
-            )
-            if mic_injector_html:
-                st.components.v1.html(mic_injector_html, height=0)
+            # Dictée vocale : l'audio est envoyé au serveur, jamais la clé API au navigateur.
+            if transcription_ok:
+                voice_label = (
+                    "🎙️ اسأل سند بصوتك (تحويل صوتي على الخادم)"
+                    if is_ar
+                    else ("🎙️ Ask Sanad by voice (server-side transcription)" if is_en else "🎙️ Dicter ma question à Sanad (transcription côté serveur)")
+                )
+                audio_nonce = st.session_state.get("sanad_audio_nonce", 0)
+                audio_value = st.audio_input(
+                    voice_label,
+                    key=f"sanad_audio_input_{current_course['id']}_{audio_nonce}",
+                )
+                if audio_value is not None:
+                    with st.spinner("Transcription de votre voix..." if not is_ar and not is_en else ("Transcription en cours..." if not is_ar else "جاري تحويل الصوت إلى نص...")):
+                        try:
+                            voice_text = transcribe_audio_with_ai(
+                                audio_value.getvalue(),
+                                mime_type=getattr(audio_value, "type", "audio/wav") or "audio/wav",
+                                language=current_course.get("language", "fr"),
+                                user_id=active_user_id,
+                            )
+                        except Exception as e_voice:
+                            logger.warning("Transcription vocale impossible : %s", e_voice)
+                            voice_text = ""
+                    if voice_text:
+                        st.session_state["sanad_voice_prompt"] = voice_text
+                        st.session_state["sanad_audio_nonce"] = audio_nonce + 1
+                        st.rerun()
+                    else:
+                        st.session_state["sanad_voice_warning"] = (
+                            "Aucune parole distincte reconnue. Réessayez en parlant plus près du micro."
+                            if not is_ar and not is_en
+                            else ("No clear speech recognized. Please try again closer to the microphone." if is_en else "لم يتم التعرف على كلام واضح. أعد المحاولة بالقرب من الميكروفون.")
+                        )
+                        st.session_state["sanad_audio_nonce"] = audio_nonce + 1
+                        st.rerun()
+
+            voice_warning = st.session_state.pop("sanad_voice_warning", "")
+            if voice_warning:
+                st.warning(voice_warning)
 
             if st.session_state.pop("sanad_scroll_to_bottom", False):
                 st.components.v1.html(
@@ -5776,10 +5703,11 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
                 )
             chat_placeholder = "اطرح سؤالك على الأستاذ المساعد سند..." if is_ar else ("Ask Sanad a question about this lesson..." if is_en else "Pose ta question à Sanad...")
             user_input = st.chat_input(chat_placeholder)
-            prompt_to_send = user_input or suggested_prompt
+            voice_prompt = st.session_state.pop("sanad_voice_prompt", "")
+            prompt_to_send = user_input or suggested_prompt or voice_prompt
             if prompt_to_send:
-                if not user_api_key:
-                    st.error("⚠️ Clé API Gemini requise pour échanger avec Sanad. Obtenez votre clé 100% gratuite sur [Google AI Studio](https://aistudio.google.com/api-keys) et activez-la dans **⚙️ Paramètres** ou la barre latérale." if not is_en else "⚠️ Gemini API key required to chat with Sanad. Get your free key on [Google AI Studio](https://aistudio.google.com/api-keys) and configure it in **⚙️ Settings** or the sidebar.")
+                if not ai_ok:
+                    st.error("⚠️ Le service IA n'est pas configuré côté serveur. Contactez l'administrateur." if not is_en else "⚠️ AI service is not configured on the server. Contact the administrator.")
                 else:
                     add_chat_message(current_course["id"], "user", prompt_to_send, user_id=active_user_id)
                     with st.chat_message("user", avatar="🧑‍🎓"):
@@ -6277,40 +6205,14 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
 
         st.divider()
 
-        st.markdown("### 🔑 Clé API Google Gemini Personnelle")
-        st.markdown(
-            "Chaque utilisateur renseigne sa propre clé API Google Gemini gratuite. "
-            "Elle est stockée de manière strictement privée dans votre profil."
+        st.markdown("### 🤖 Service IA fourni par l'établissement")
+        st.info(
+            "Aucune clé API personnelle n'est nécessaire. Le tuteur Sanad et les générations de fiches, quiz, "
+            "cartes mentales et simulations utilisent la clé OpenRouter configurée par l'administrateur sur le serveur."
         )
-
-        current_user_gemini = get_user_gemini_api_key(active_user_id) or ""
-        col_k1, col_k2 = st.columns([3, 1])
-        with col_k1:
-            new_user_gemini = st.text_input(
-                "Votre clé API Gemini gratuite :",
-                value=current_user_gemini,
-                type="password",
-                placeholder="AIzaSy...",
-                help="Gratuite sur https://aistudio.google.com/api-keys sans carte de crédit.",
-            )
-        with col_k2:
-            st.write("")
-            st.write("")
-            if st.button("💾 Enregistrer la clé", type="primary", use_container_width=True, key="save_student_gemini"):
-                if new_user_gemini:
-                    save_user_gemini_api_key(active_user_id, new_user_gemini)
-                    st.success("Clé enregistrée avec succès !")
-                    st.rerun()
-
-        if st.button("🔍 Tester ma connexion Gemini", key="test_student_gemini"):
-            with st.spinner("Test de la clé en cours..."):
-                res = test_user_gemini_connection(active_user_id)
-                if res["success"]:
-                    st.success(f"✅ {res['message']}")
-                else:
-                    st.error(f"❌ {res['error']}")
-
-        render_gemini_key_instructions(expanded=not bool(current_user_gemini))
+        if not get_openrouter_api_key():
+            st.warning("Le service IA n'est pas encore configuré côté serveur. Contactez l'administrateur.")
+        st.caption("Votre compte doit être validé par l'administrateur avant de pouvoir utiliser l'application.")
 
         st.divider()
 
@@ -6334,7 +6236,7 @@ def render_authenticated_app(current_user: Dict[str, Any]) -> None:
         st.markdown("### 🎙️ Voix de Sanad & Dictée Vocale")
         st.markdown(
             "Le tuteur socratique Sanad peut lire ses explications à voix haute et vous permettre de lui parler au micro. "
-            "Cette technologie s'exécute avec **0 jeton consommé sur votre quota Gemini (100% gratuit)** : "
+            "Cette technologie s'exécute avec **0 jeton IA consommé** : "
             "synthèse audio haute qualité générée côté serveur sous Linux via gTTS, et via la Web Speech API native sur les autres appareils (Windows, Mac, smartphones)."
         )
         col_test_v1, col_test_v2, col_test_v3 = st.columns(3)

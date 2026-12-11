@@ -26,8 +26,30 @@ from models.database import (
     set_setting,
     set_user_setting,
 )
+from services.secret_store import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
+
+
+def _decode_json_secret(raw_value: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Déchiffre puis désérialise un jeton OAuth stocké en base."""
+    if not raw_value:
+        return None
+    plain_value = decrypt_secret(raw_value)
+    if not plain_value:
+        return None
+    try:
+        decoded = json.loads(plain_value)
+        return decoded if isinstance(decoded, dict) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _decode_text_secret(raw_value: Optional[str]) -> Optional[str]:
+    if not raw_value:
+        return None
+    plain_value = decrypt_secret(raw_value)
+    return plain_value or None
 
 CREDENTIALS_FILE = Path(__file__).parent.parent / "credentials.json"
 STORAGE_CREDENTIALS = Path(__file__).parent.parent / "storage" / "credentials.json"
@@ -232,11 +254,16 @@ def save_uploaded_oauth_credentials(file_bytes: bytes) -> Dict[str, Any]:
     STORAGE_CREDENTIALS.parent.mkdir(parents=True, exist_ok=True)
     with open(STORAGE_CREDENTIALS, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+    try:
+        os.chmod(STORAGE_CREDENTIALS, 0o600)
+    except OSError:
+        pass
 
     # 2. Écrase également CREDENTIALS_FILE pour qu'aucun vieux fichier desktop ne persiste
     try:
         with open(CREDENTIALS_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+        os.chmod(CREDENTIALS_FILE, 0o600)
     except Exception:
         pass
 
@@ -376,11 +403,11 @@ def exchange_code_for_user(code: str, redirect_uri: Optional[str] = None) -> Dic
             if hasattr(st, "session_state"):
                 st.session_state["google_oauth_tokens"] = token_data
             if user.get("role") == "admin":
-                set_setting("google_drive_oauth_tokens", json.dumps(token_data))
-                set_user_setting(user["id"], "google_oauth_tokens", json.dumps(token_data))
+                set_setting("google_drive_oauth_tokens", encrypt_secret(json.dumps(token_data)))
+                set_user_setting(user["id"], "google_oauth_tokens", encrypt_secret(json.dumps(token_data)))
                 if token_data.get("refresh_token"):
-                    set_setting("google_drive_refresh_token", token_data["refresh_token"])
-                    set_user_setting(user["id"], "google_drive_refresh_token", token_data["refresh_token"])
+                    set_setting("google_drive_refresh_token", encrypt_secret(token_data["refresh_token"]))
+                    set_user_setting(user["id"], "google_drive_refresh_token", encrypt_secret(token_data["refresh_token"]))
         except Exception as e:
             logger.warning(f"Impossible d'enregistrer les jetons Google Drive de l'administrateur : {e}")
 
@@ -407,27 +434,27 @@ def get_admin_google_tokens(user_id: Optional[int] = None) -> Optional[Dict[str,
 
     if user_id:
         try:
-            val = get_user_setting(user_id, "google_oauth_tokens")
-            if val:
-                return json.loads(val)
+            decoded = _decode_json_secret(get_user_setting(user_id, "google_oauth_tokens"))
+            if decoded:
+                return decoded
         except Exception:
             pass
         try:
-            rt = get_user_setting(user_id, "google_drive_refresh_token")
+            rt = _decode_text_secret(get_user_setting(user_id, "google_drive_refresh_token"))
             if rt:
                 return {"refresh_token": rt}
         except Exception:
             pass
 
     try:
-        val = get_setting("google_drive_oauth_tokens")
-        if val:
-            return json.loads(val)
+        decoded = _decode_json_secret(get_setting("google_drive_oauth_tokens"))
+        if decoded:
+            return decoded
     except Exception:
         pass
 
     try:
-        rt = get_setting("google_drive_refresh_token")
+        rt = _decode_text_secret(get_setting("google_drive_refresh_token"))
         if rt:
             return {"refresh_token": rt}
     except Exception:
@@ -514,25 +541,24 @@ def set_session_user(user: Dict[str, Any], token: Optional[str] = None) -> None:
 
     if actual_token:
         st.session_state["session_token"] = actual_token
-        try:
-            st.query_params["session"] = actual_token
-        except Exception:
-            pass
+        # Le jeton reste en session navigateur et dans le cookie ea_session.
+        # Il n'est jamais placé dans l'URL (pas de ?session=...).
 
 
 def restore_user_session_from_browser() -> Optional[Dict[str, Any]]:
     """
-    Tente de restaurer la session utilisateur lors d'un rafraîchissement (F5) ou retour sur le site :
-    1. Vérifie st.query_params['session']
-    2. Vérifie le cookie de session st.context.cookies['ea_session']
-    Si le jeton est valide en base, restaure immédiatement st.session_state.
+    Tente de restaurer la session utilisateur lors d'un rafraîchissement (F5) ou retour sur le site.
+    Le jeton est lu uniquement dans le cookie ea_session.
+    Les anciens liens contenant ?session=... sont acceptés une seule fois puis nettoyés de l'URL.
     """
     if st.session_state.get("is_authenticated") and st.session_state.get("user"):
         return st.session_state["user"]
 
     token: Optional[str] = None
+    legacy_query_token = False
     try:
         token = st.query_params.get("session")
+        legacy_query_token = bool(token)
     except Exception:
         pass
 
@@ -547,6 +573,12 @@ def restore_user_session_from_browser() -> Optional[Dict[str, Any]]:
         user = get_user_from_session_token(token)
         if user:
             set_session_user(user, token=token)
+            if legacy_query_token:
+                try:
+                    if "session" in st.query_params:
+                        del st.query_params["session"]
+                except Exception:
+                    pass
             return user
         else:
             # Token expiré ou révoqué
@@ -557,6 +589,26 @@ def restore_user_session_from_browser() -> Optional[Dict[str, Any]]:
                 pass
 
     return None
+
+
+def clear_session_cookie() -> None:
+    """Supprime le cookie de session ea_session côté navigateur."""
+    try:
+        st.components.v1.html(
+            """
+            <script>
+            try {
+              const secure = (window.parent.location.protocol === 'https:') ? '; Secure' : '';
+              window.parent.document.cookie = "ea_session=; path=/; max-age=0; SameSite=Lax" + secure;
+            } catch(e) {
+              document.cookie = "ea_session=; path=/; max-age=0; SameSite=Lax";
+            }
+            </script>
+            """,
+            height=0,
+        )
+    except Exception:
+        pass
 
 
 def logout_user() -> None:
@@ -591,6 +643,8 @@ def logout_user() -> None:
     except Exception:
         pass
 
+    clear_session_cookie()
+
 
 def dev_mode_login(email: str, name: str, role: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -608,6 +662,7 @@ def check_active_user_session(user_id: Optional[int]) -> Tuple[bool, Optional[st
     Vérifie en direct la validité de la session d'un utilisateur :
     - S'il n'existe plus en base (supprimé) -> (False, "deleted", None)
     - S'il est suspendu/bloqué -> (False, "blocked", user)
+    - S'il est en attente de validation -> (False, "pending", user)
     - S'il est actif -> (True, None, user)
     """
     if not user_id:
@@ -619,6 +674,9 @@ def check_active_user_session(user_id: Optional[int]) -> Tuple[bool, Optional[st
 
     if user.get("is_blocked", 0) == 1:
         return False, "blocked", user
+
+    if user.get("is_approved", 1) == 0:
+        return False, "pending", user
 
     return True, None, user
 

@@ -23,6 +23,7 @@ from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 from models.database import get_setting, get_user_count, list_courses, set_setting
 from services.auth_manager import get_admin_google_tokens, get_oauth_credentials
 from services.backup_manager import export_global_backup, restore_global_backup
+from services.secret_store import encrypt_secret
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,7 @@ def get_drive_credentials(user_id: Optional[int] = None) -> Optional[Credentials
             # Mettre à jour le nouveau access_token en session/base
             try:
                 tokens["access_token"] = creds.token
-                set_setting("google_drive_oauth_tokens", json.dumps(tokens))
+                set_setting("google_drive_oauth_tokens", encrypt_secret(json.dumps(tokens)))
             except Exception:
                 pass
 

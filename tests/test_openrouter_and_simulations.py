@@ -168,16 +168,11 @@ class OpenRouterAndSimulationsTests(unittest.TestCase):
             self.assertTrue(mock_call_or.called)
 
     @patch("services.ai_engine.call_openrouter_chat_completion")
-    def test_call_llm_routes_to_openrouter_for_authorized_student(self, mock_call_or):
+    def test_call_llm_uses_server_openrouter_key(self, mock_call_or):
         student_id = self.student["id"]
-
-        # Élève autorisé OpenRouter par l'administrateur
-        set_user_openrouter_access(student_id, True)
         mock_call_or.return_value = "Réponse générée via OpenRouter pour l'élève."
 
-        with patch("services.ai_engine.get_user_gemini_api_key", return_value=None), \
-             patch("services.ai_engine.get_user_openai_api_key", return_value=None), \
-             patch("services.ai_engine.get_openrouter_api_key", return_value="sk-or-mock-key"):
+        with patch("services.ai_engine.get_openrouter_api_key", return_value="sk-or-mock-key"):
             reply = call_llm(
                 prompt="Explique-moi les fractions",
                 user_id=student_id,

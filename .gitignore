@@ -15,6 +15,8 @@ storage/token.json
 *credentials*.json
 ecole.code-xpert.net_Google-OAuth.json
 .streamlit/secrets.toml
+storage/.ea_master_key
+storage/.ea_master_key.*
 *openrouter*key*
 *openrouter*.txt
 *openrouter*.json
@@ -31,6 +33,12 @@ storage/**/*.pdf
 storage/*.mp3
 storage/**/*.mp3
 storage/users/
+
+# Artefacts générés à l'exécution
+static/simulations/
+static/guides/
+static/stories/
+static/docs/
 
 # Cache Python
 __pycache__/

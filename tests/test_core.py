@@ -71,6 +71,7 @@ from models.database import (
     save_quiz_attempt,
     set_setting,
     set_user_blocked_status,
+    set_user_approved_status,
     set_user_setting,
     update_course_metadata,
     update_course_summary,
@@ -243,6 +244,7 @@ class TestMultiUserAndRoles(unittest.TestCase):
     def test_block_and_unblock_student(self):
         admin = create_or_get_google_user("admin@ecole.ma", "Admin Principal")
         student = create_or_get_google_user("eleve@ecole.ma", "Élève Test")
+        set_user_approved_status(student["id"], True, requesting_admin_id=admin["id"])
 
         # Vérifier état initial actif
         self.assertEqual(student.get("is_blocked", 0), 0)
@@ -903,6 +905,8 @@ class TestPedagogicalAdaptationAndUserProfiles(unittest.TestCase):
         self.admin = create_or_get_google_user("admin@test.ma", "Directeur Adnane", role="admin")
         self.student_1 = create_or_get_google_user("student1@test.ma", "Adnane Junior", role="student")
         self.student_2 = create_or_get_google_user("student2@test.ma", "Yassine Bac", role="student")
+        set_user_approved_status(self.student_1["id"], True, requesting_admin_id=self.admin["id"])
+        set_user_approved_status(self.student_2["id"], True, requesting_admin_id=self.admin["id"])
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -3083,8 +3087,8 @@ class VoiceTranscriptionAndMicTests(unittest.TestCase):
 
     def test_transcribe_audio_missing_api_keys(self):
         from services.ai_engine import transcribe_audio_with_ai
-        with patch("services.ai_engine.get_user_gemini_api_key", return_value=None), \
-             patch("services.ai_engine.get_user_openai_api_key", return_value=None):
+        with patch("services.ai_engine.get_gemini_api_key", return_value=None), \
+             patch("services.ai_engine.get_openai_api_key", return_value=None):
             with self.assertRaises(ValueError):
                 transcribe_audio_with_ai(b"x" * 200, api_key=None)
 
@@ -3113,8 +3117,10 @@ class VoiceTranscriptionAndMicTests(unittest.TestCase):
         self.assertIn("MediaRecorder", html_code)
         self.assertIn("getUserMedia", html_code)
         self.assertIn("sanad_voice_toast", html_code)
-        self.assertIn("gemini-3.5-flash", html_code)
         self.assertIn("allow", html_code)
+        # La clé API ne doit jamais être injectée dans le HTML envoyé au navigateur.
+        self.assertNotIn("test_key_123", html_code)
+        self.assertNotIn("generativelanguage.googleapis.com", html_code)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,22 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from dotenv import dotenv_values, set_key
 
-from models.database import get_setting, get_user_setting, set_setting, set_user_setting
+from models.database import (
+    delete_setting,
+    delete_user_setting,
+    get_connection,
+    get_setting,
+    get_user_setting,
+    set_setting,
+    set_user_setting,
+)
+from services.secret_store import (
+    SECRET_SETTING_KEYS,
+    decrypt_secret,
+    encrypt_secret,
+    is_encrypted,
+    redact_secrets,
+)
 
 logger = logging.getLogger(__name__)
 ENV_FILE_PATH = Path(__file__).parent.parent / ".env"
@@ -21,13 +36,60 @@ def get_env_path() -> Path:
     return ENV_FILE_PATH
 
 
+def _blank_env_secret(key: str) -> None:
+    """Vide une clé secrète du fichier .env sans laisser sa valeur en clair."""
+    try:
+        env_path = get_env_path()
+        if not env_path.exists():
+            return
+        set_key(str(env_path), key, "")
+        try:
+            os.chmod(env_path, 0o600)
+        except OSError:
+            pass
+    except (OSError, PermissionError) as e_env:
+        logger.warning("Impossible de nettoyer la clé %s du fichier .env : %s", key, e_env)
+
+
+def save_global_secret(key: str, value: str) -> None:
+    """Stocke un secret global chiffré dans SQLite et retire sa version en clair du .env."""
+    clean_value = (value or "").strip()
+    if clean_value:
+        set_setting(key, encrypt_secret(clean_value))
+    else:
+        delete_setting(key)
+    os.environ[key] = clean_value
+    _blank_env_secret(key)
+
+
+def save_user_secret(user_id: int, key: str, value: str) -> None:
+    """Stocke un secret utilisateur chiffré dans SQLite."""
+    clean_value = (value or "").strip()
+    if clean_value:
+        set_user_setting(user_id, key, encrypt_secret(clean_value))
+    else:
+        delete_user_setting(user_id, key)
+
+
+def delete_global_secret(key: str) -> None:
+    """Supprime un secret global de SQLite, de l'environnement et du .env."""
+    delete_setting(key)
+    os.environ.pop(key, None)
+    _blank_env_secret(key)
+
+
+def delete_user_secret(user_id: int, key: str) -> None:
+    """Supprime un secret utilisateur de SQLite."""
+    delete_user_setting(user_id, key)
+
+
 def get_config_value(key: str, default: Optional[str] = None) -> Optional[str]:
     """
     Récupère une valeur de configuration dans l'ordre de priorité :
     1. Variable d'environnement active (os.environ)
     2. Streamlit Cloud Secrets (st.secrets)
     3. Fichier .env local
-    4. Table SQLite settings
+    4. Table SQLite settings (déchiffrée si nécessaire)
     5. Valeur par défaut
     """
     val = os.getenv(key)
@@ -53,13 +115,25 @@ def get_config_value(key: str, default: Optional[str] = None) -> Optional[str]:
 
     db_val = get_setting(key)
     if db_val:
+        if key in SECRET_SETTING_KEYS:
+            plain_value = decrypt_secret(db_val)
+            if plain_value and not is_encrypted(db_val):
+                try:
+                    set_setting(key, encrypt_secret(plain_value))
+                except Exception as e_migrate:
+                    logger.debug("Migration chiffrée différée pour %s : %s", key, e_migrate)
+            return plain_value
         return db_val
 
     return default
 
 
 def save_config_value(key: str, value: str) -> None:
-    """Sauvegarde une valeur dans .env et dans SQLite."""
+    """Sauvegarde une valeur non secrète dans .env et dans SQLite."""
+    if key in SECRET_SETTING_KEYS:
+        save_global_secret(key, value)
+        return
+
     value = value.strip()
     os.environ[key] = value
     set_setting(key, value)
@@ -69,13 +143,99 @@ def save_config_value(key: str, value: str) -> None:
         if not env_path.exists():
             env_path.touch(mode=0o600)
         set_key(str(env_path), key, value)
+        try:
+            os.chmod(env_path, 0o600)
+        except OSError:
+            pass
     except (OSError, PermissionError) as e_env:
         logger.warning(f"Impossible d'écrire dans le fichier d'environnement {env_path} : {e_env}")
 
 
+def migrate_plaintext_secrets() -> Dict[str, int]:
+    """
+    Chiffre les anciens secrets encore stockés en clair dans SQLite
+    (settings / user_settings). Les variables d'environnement et le fichier .env
+    restent la référence serveur pour OPENROUTER_API_KEY et ne sont pas déplacés.
+    Retourne uniquement des compteurs, jamais les valeurs.
+    """
+    stats = {"encrypted": 0, "env_cleaned": 0, "errors": 0}
+
+    placeholders = ",".join("?" for _ in SECRET_SETTING_KEYS)
+    keys = tuple(SECRET_SETTING_KEYS)
+
+    try:
+        conn = get_connection()
+        try:
+            rows = conn.execute(
+                f"SELECT key, value FROM settings WHERE key IN ({placeholders})", keys
+            ).fetchall()
+            for row in rows:
+                value = row["value"]
+                if value and not is_encrypted(value):
+                    try:
+                        conn.execute(
+                            "UPDATE settings SET value = ? WHERE key = ?",
+                            (encrypt_secret(decrypt_secret(value)), row["key"]),
+                        )
+                        stats["encrypted"] += 1
+                    except Exception:
+                        stats["errors"] += 1
+            user_rows = conn.execute(
+                f"SELECT user_id, key, value FROM user_settings WHERE key IN ({placeholders})", keys
+            ).fetchall()
+            for row in user_rows:
+                value = row["value"]
+                if value and not is_encrypted(value):
+                    try:
+                        conn.execute(
+                            "UPDATE user_settings SET value = ? WHERE user_id = ? AND key = ?",
+                            (encrypt_secret(decrypt_secret(value)), row["user_id"], row["key"]),
+                        )
+                        stats["encrypted"] += 1
+                    except Exception:
+                        stats["errors"] += 1
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e_db:
+        logger.error("Migration chiffrée des secrets impossible : %s", redact_secrets(e_db))
+        stats["errors"] += 1
+
+    # Les variables d'environnement (.env inclus) restent la référence serveur
+    # pour OPENROUTER_API_KEY : elles ne sont plus déplacées vers SQLite.
+    # Seuls les anciens secrets stockés en base sont chiffrés ci-dessus.
+    return stats
+
+
+def _get_server_config_value(key: str, default: Optional[str] = None) -> Optional[str]:
+    """Lit une valeur serveur uniquement : environnement, Streamlit Secrets, .env."""
+    value = (os.getenv(key) or "").strip()
+    if value:
+        return value
+
+    try:
+        import streamlit as st
+        if hasattr(st, "secrets") and key in st.secrets:
+            value = str(st.secrets[key]).strip()
+            if value:
+                return value
+    except Exception:
+        pass
+
+    env_path = get_env_path()
+    if env_path.exists():
+        try:
+            value = (dotenv_values(str(env_path)).get(key) or "").strip()
+            if value:
+                return value
+        except (OSError, PermissionError):
+            pass
+    return default
+
+
 def get_gemini_api_key() -> Optional[str]:
-    """Récupère la clé API Gemini globale."""
-    return get_config_value("GEMINI_API_KEY")
+    """Récupère la clé Gemini globale côté serveur (facultative, transcription audio)."""
+    return _get_server_config_value("GEMINI_API_KEY")
 
 
 def get_user_gemini_api_key(user_id: Optional[int] = None) -> Optional[str]:
@@ -88,19 +248,30 @@ def get_user_gemini_api_key(user_id: Optional[int] = None) -> Optional[str]:
     if user_id is not None:
         user_key = get_user_setting(user_id, "GEMINI_API_KEY")
         if user_key and user_key.strip():
-            return user_key.strip()
+            plain_value = decrypt_secret(user_key)
+            if plain_value and not is_encrypted(user_key):
+                try:
+                    set_user_setting(user_id, "GEMINI_API_KEY", encrypt_secret(plain_value))
+                except Exception:
+                    pass
+            return plain_value.strip() if plain_value else None
         return None
     return get_gemini_api_key()
 
 
 def save_user_gemini_api_key(user_id: int, api_key: str) -> None:
-    """Enregistre la clé API Gemini individuelle d'un utilisateur."""
-    set_user_setting(user_id, "GEMINI_API_KEY", api_key.strip())
+    """Enregistre la clé API Gemini individuelle d'un utilisateur, chiffrée au repos."""
+    save_user_secret(user_id, "GEMINI_API_KEY", api_key)
+
+
+def delete_user_gemini_api_key(user_id: int) -> None:
+    """Supprime la clé API Gemini personnelle d'un utilisateur."""
+    delete_user_secret(user_id, "GEMINI_API_KEY")
 
 
 def get_openai_api_key() -> Optional[str]:
-    """Récupère la clé API OpenAI globale facultative."""
-    return get_config_value("OPENAI_API_KEY")
+    """Récupère la clé API OpenAI globale côté serveur (facultative, transcription audio)."""
+    return _get_server_config_value("OPENAI_API_KEY")
 
 
 def get_user_openai_api_key(user_id: Optional[int] = None) -> Optional[str]:
@@ -112,60 +283,64 @@ def get_user_openai_api_key(user_id: Optional[int] = None) -> Optional[str]:
     if user_id is not None:
         user_key = get_user_setting(user_id, "OPENAI_API_KEY")
         if user_key and user_key.strip():
-            return user_key.strip()
+            plain_value = decrypt_secret(user_key)
+            if plain_value and not is_encrypted(user_key):
+                try:
+                    set_user_setting(user_id, "OPENAI_API_KEY", encrypt_secret(plain_value))
+                except Exception:
+                    pass
+            return plain_value.strip() if plain_value else None
         return None
     return get_openai_api_key()
 
 
 def save_user_openai_api_key(user_id: int, api_key: str) -> None:
-    """Enregistre la clé API OpenAI individuelle d'un utilisateur."""
-    set_user_setting(user_id, "OPENAI_API_KEY", api_key.strip())
+    """Enregistre la clé API OpenAI individuelle d'un utilisateur, chiffrée au repos."""
+    save_user_secret(user_id, "OPENAI_API_KEY", api_key)
 
 
 def get_openrouter_api_key() -> Optional[str]:
     """
-    Récupère la clé API OpenRouter globale (réservée à l'administrateur).
-    Recherche dans l'ordre :
-    1. Variable d'environnement active / Streamlit Secrets
-    2. Fichier .env local
-    3. Table SQLite settings
-    4. Fichier externe local non suivi par Git (dossier parent Projects)
+    Récupère la clé API OpenRouter depuis l'environnement du système
+    (ou Streamlit Secrets sur le Cloud). Le fichier .env de l'application,
+    SQLite et le navigateur ne sont jamais consultés.
     """
-    key = get_config_value("OPENROUTER_API_KEY")
-    if key and key.strip():
-        return key.strip()
+    value = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    if value:
+        return value
 
-    # Recherche dans un fichier local externe non suivi par Git
-    external_candidates = [
-        Path.home() / "Projects" / "openrouter API key.txt",
-        Path(__file__).resolve().parent.parent.parent / "openrouter API key.txt",
-    ]
-    for candidate in external_candidates:
-        if candidate.exists():
-            try:
-                val = candidate.read_text(encoding="utf-8").strip()
-                if val.startswith("sk-or-"):
-                    # Mémoriser dans la base SQLite locale
-                    try:
-                        set_setting("OPENROUTER_API_KEY", val)
-                    except Exception:
-                        pass
-                    return val
-            except Exception:
-                pass
+    try:
+        import streamlit as st
+        if hasattr(st, "secrets") and "OPENROUTER_API_KEY" in st.secrets:
+            value = str(st.secrets["OPENROUTER_API_KEY"]).strip()
+            if value:
+                return value
+    except Exception:
+        pass
 
     return None
 
 
 def save_openrouter_api_key(api_key: str) -> None:
-    """Enregistre la clé API OpenRouter globale dans SQLite et .env."""
-    save_config_value("OPENROUTER_API_KEY", api_key.strip())
+    """Obsolète : les clés OpenRouter sont désormais définies côté serveur uniquement."""
+    logger.warning("save_openrouter_api_key ignoré : configurez OPENROUTER_API_KEY dans l'environnement serveur.")
+
+
+def delete_openrouter_api_key() -> None:
+    """Obsolète : supprimez OPENROUTER_API_KEY de l'environnement serveur."""
+    logger.warning("delete_openrouter_api_key ignoré : modifiez OPENROUTER_API_KEY dans l'environnement serveur.")
 
 
 def get_openrouter_model() -> str:
     """Retourne le modèle OpenRouter configuré ou le modèle recommandé par défaut."""
     val = get_config_value("OPENROUTER_MODEL")
-    return val if val and val.strip() else "meta-llama/llama-3.3-70b-instruct"
+    return val if val and val.strip() else "deepseek/deepseek-v4-flash"
+
+
+def get_openrouter_image_model() -> str:
+    """Retourne le modèle image OpenRouter configuré (optionnel)."""
+    val = get_config_value("OPENROUTER_IMAGE_MODEL")
+    return val if val and val.strip() else "google/gemini-nano-banana-2.1"
 
 
 def save_openrouter_model(model_name: str) -> None:
@@ -285,7 +460,7 @@ def test_gemini_connection(api_key: Optional[str] = None) -> Dict[str, Any]:
     return {
         "success": False,
         "provider": "gemini",
-        "error": f"Échec de connexion à Gemini : {last_err}",
+        "error": f"Échec de connexion à Gemini : {redact_secrets(last_err)}",
         "tip": "Vérifiez que votre clé est bien issue de https://aistudio.google.com/api-keys et que le projet est actif.",
     }
 
@@ -321,7 +496,7 @@ def test_openai_connection(api_key: Optional[str] = None) -> Dict[str, Any]:
         return {
             "success": False,
             "provider": "openai",
-            "error": f"Échec OpenAI : {str(e)}",
+            "error": f"Échec OpenAI : {redact_secrets(e)}",
         }
 
 
@@ -384,13 +559,13 @@ def test_openrouter_connection(api_key: Optional[str] = None, model: Optional[st
         return {
             "success": False,
             "provider": "openrouter",
-            "error": f"Erreur OpenRouter HTTP {e.code} : {err_msg}",
+            "error": f"Erreur OpenRouter HTTP {e.code} : {redact_secrets(err_msg)}",
         }
     except Exception as e:
         return {
             "success": False,
             "provider": "openrouter",
-            "error": f"Échec de connexion OpenRouter : {str(e)}",
+            "error": f"Échec de connexion OpenRouter : {redact_secrets(e)}",
         }
 
 

@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from services.config_manager import get_openrouter_api_key
+from services.config_manager import get_openrouter_api_key, get_openrouter_image_model, get_openrouter_model
 from services.voice_manager import clean_text_for_speech, get_server_tts_audio_base64
 
 logger = logging.getLogger(__name__)
@@ -205,7 +205,7 @@ def generate_course_explanatory_guide_deck(
     expliquer toute la leçon en profondeur (causes, mécanismes, concepts, résolutions,
     définitions officielles et pièges d'examen).
     """
-    from services.ai_engine import call_llm, call_openrouter_chat_completion, is_user_openrouter_allowed
+    from services.ai_engine import call_llm, call_openrouter_chat_completion
 
     truncated_text = (course_text or "")[:8500].strip()
     is_ar = language == "ar"
@@ -340,24 +340,23 @@ RÉPONDS STRICTEMENT SOUS FORME D'UN OBJET JSON VALIDE SANS TEXTE AVANT NI APRÈ
         "Tu conçois des présentations claires, hautement instructives, complètes et visuellement stimulantes pour aider les collégiens à exceller."
     )
 
-    # 1. Tentative via OpenRouter si configuré
-    is_allowed = True if user_id is None else is_user_openrouter_allowed(user_id)
+    # 1. Tentative via OpenRouter (clé serveur unique)
     raw_response = None
-    if is_allowed:
-        try:
-            messages = [
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": prompt},
-            ]
-            raw_response = call_openrouter_chat_completion(
-                messages=messages,
-                model="google/gemini-2.5-flash",
-                temperature=0.3,
-                max_tokens=8192,
-                json_mode=True,
-            )
-        except Exception as e_or:
-            logger.warning(f"Échec OpenRouter pour guide explicatif ({e_or}), repli sur le LLM par défaut...")
+    guide_model = get_openrouter_model()
+    try:
+        messages = [
+            {"role": "system", "content": system_instruction},
+            {"role": "user", "content": prompt},
+        ]
+        raw_response = call_openrouter_chat_completion(
+            messages=messages,
+            model=guide_model,
+            temperature=0.3,
+            max_tokens=8192,
+            json_mode=True,
+        )
+    except Exception as e_or:
+        logger.warning(f"Échec OpenRouter pour guide explicatif ({e_or}), repli sur le LLM par défaut...")
 
     # 2. Repli LLM par défaut
     if not raw_response or not raw_response.strip():
@@ -382,7 +381,7 @@ RÉPONDS STRICTEMENT SOUS FORME D'UN OBJET JSON VALIDE SANS TEXTE AVANT NI APRÈ
             )
             repair_resp = call_openrouter_chat_completion(
                 messages=[{"role": "user", "content": fix_prompt}],
-                model="google/gemini-2.5-flash",
+                model=guide_model,
                 temperature=0.1,
                 max_tokens=8192,
                 json_mode=True,
@@ -428,26 +427,23 @@ RÉPONDS STRICTEMENT SOUS FORME D'UN OBJET JSON VALIDE SANS TEXTE AVANT NI APRÈ
 
 def generate_guide_slide_image(image_prompt: str, output_path: str, user_id: Optional[int] = None) -> bool:
     """
-    Génère l'illustration / infographie de la diapositive via OpenRouter (google/gemini-2.5-flash-image)
-    ou produit un visuel infographique élégant de secours.
+    Génère l'illustration / infographie de la diapositive via OpenRouter
+    (modèle image configurable) ou produit un visuel de secours.
     """
-    from services.ai_engine import is_user_openrouter_allowed
-
-    is_allowed = True if user_id is None else is_user_openrouter_allowed(user_id)
-    key = get_openrouter_api_key() if is_allowed else None
+    key = get_openrouter_api_key()
 
     target = Path(output_path)
     target.parent.mkdir(parents=True, exist_ok=True)
 
+    safe_prompt = re.sub(r"\b(Adolf\s+Hitler|Hitler|Führer|Fuhrer)\b", "a historic leader", image_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(Nazi|Nazism)\b", "historical European", safe_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(Swastika)\b", "vintage geometric emblem", safe_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(weapons|guns|bombs)\b", "scientific instruments", safe_prompt, flags=re.IGNORECASE)
+
     if key:
         try:
-            safe_prompt = re.sub(r"\b(Adolf\s+Hitler|Hitler|Führer|Fuhrer)\b", "a historic leader", image_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(Nazi|Nazism)\b", "historical European", safe_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(Swastika)\b", "vintage geometric emblem", safe_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(weapons|guns|bombs)\b", "scientific instruments", safe_prompt, flags=re.IGNORECASE)
-
             payload = {
-                "model": "google/gemini-2.5-flash-image",
+                "model": get_openrouter_image_model(),
                 "messages": [{"role": "user", "content": safe_prompt}],
             }
             req = urllib.request.Request(

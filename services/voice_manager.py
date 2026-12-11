@@ -1289,7 +1289,10 @@ def generate_chat_mic_injector_html(
     clean_id = re.sub(r"[^a-zA-Z0-9_]", "_", widget_id)
     is_ar = bool(language and language.lower().startswith("ar"))
 
-    json_key = json.dumps(gemini_api_key or "")
+    # Le paramètre gemini_api_key reste accepté pour compatibilité ascendante,
+    # mais aucune clé n'est plus injectée dans le HTML. La dictée vocale est
+    # désormais transcrite côté serveur via st.audio_input.
+    _ = gemini_api_key
 
     html_code = f"""
     <div id="mic_injector_container_{clean_id}" style="display:none; height:0; width:0; overflow:hidden;">
@@ -1298,7 +1301,6 @@ def generate_chat_mic_injector_html(
           const langCode = '{lang_code}';
           const isArabic = {'true' if is_ar else 'false'};
           const micTooltip = "{html.escape(mic_tooltip)}";
-          const geminiApiKey = {json_key};
 
           function getParentDoc() {{
             try {{
@@ -1535,51 +1537,10 @@ def generate_chat_mic_injector_html(
               let cleanMime = (mimeType || 'audio/webm').split(';')[0].trim();
               if (!cleanMime) cleanMime = 'audio/webm';
 
-              const promptText = isArabic 
-                ? "أعد كتابة هذا التسجيل الصوتي للتلميذ حرفياً بدقة باللغة العربية مع الشكل التام (التشكيل). أرجع النص المنطوق فقط بدون أي مقدمات أو شروحات وبدون علامات اقتباس."
-                : "Transcris fidèlement et mot à mot cet enregistrement vocal de l'élève en texte brut. Retourne UNIQUEMENT la transcription, sans guillemets, sans politesses, sans aucun commentaire ajouté.";
+              // La transcription audio est effectuée côté serveur (st.audio_input).
+              // Aucune clé API n'est jamais transmise au navigateur.
+              const text = "";
 
-              let text = "";
-
-              if (geminiApiKey) {{
-                const pWin = window.parent || window;
-                const fetchFn = (pWin.fetch || window.fetch);
-                const modelsToTry = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest"];
-                for (let i = 0; i < modelsToTry.length; i++) {{
-                  const m = modelsToTry[i];
-                  try {{
-                    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent?key=" + encodeURIComponent(geminiApiKey);
-                    const resp = await fetchFn(url, {{
-                      method: "POST",
-                      headers: {{ "Content-Type": "application/json" }},
-                      body: JSON.stringify({{
-                        contents: [{{
-                          parts: [
-                            {{ inline_data: {{ mime_type: cleanMime, data: base64Audio }} }},
-                            {{ text: promptText }}
-                          ]
-                        }}],
-                        generationConfig: {{
-                          temperature: 0.1
-                        }}
-                      }})
-                    }});
-
-                    if (resp.ok) {{
-                      const jsonResp = await resp.json();
-                      const cand = jsonResp?.candidates?.[0]?.content?.parts?.[0]?.text;
-                      if (cand && cand.trim().length > 0) {{
-                        text = cand.trim().replace(/^["']|["']$/g, '');
-                        break;
-                      }}
-                    }}
-                  }} catch(e) {{
-                    console.warn("Échec transcription " + m, e);
-                  }}
-                }}
-              }}
-
-              setMicTranscribingState(false);
 
               if (text && text.length > 0) {{
                 insertTextIntoChatInput(text);

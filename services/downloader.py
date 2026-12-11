@@ -95,6 +95,10 @@ def save_user_credentials(user_id: int, file_bytes: bytes) -> Path:
     target_path = base_dir / "credentials.json"
     with open(target_path, "wb") as f:
         f.write(file_bytes)
+    try:
+        os.chmod(target_path, 0o600)
+    except OSError:
+        pass
     return target_path
 
 
@@ -266,6 +270,10 @@ def sync_google_classroom(user_id: Optional[int] = None) -> Dict[str, Any]:
             token_path.parent.mkdir(parents=True, exist_ok=True)
             with open(token_path, "w") as token:
                 token.write(creds.to_json())
+            try:
+                os.chmod(token_path, 0o600)
+            except OSError:
+                pass
 
         classroom_service = build("classroom", "v1", credentials=creds)
         drive_service = build("drive", "v3", credentials=creds)

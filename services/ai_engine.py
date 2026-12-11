@@ -15,7 +15,6 @@ from models.database import (
     get_setting,
     get_user_by_id,
     is_generic_concept,
-    is_user_openrouter_allowed,
     save_course_animation,
     set_setting,
 )
@@ -24,9 +23,8 @@ from services.config_manager import (
     get_openai_api_key,
     get_openrouter_api_key,
     get_openrouter_model,
-    get_user_gemini_api_key,
-    get_user_openai_api_key,
 )
+from services.secret_store import redact_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -82,20 +80,38 @@ def call_llm(
     api_key: Optional[str] = None,
 ) -> str:
     """
-    Exécute un appel au LLM configuré (Google Gemini d'abord, puis OpenAI).
-    Utilise en priorité la clé individuelle de l'utilisateur actif.
+    Exécute un appel au LLM avec la clé OpenRouter unique définie côté serveur.
+    Repli éventuel vers les clés Gemini/OpenAI serveur si elles sont configurées.
+    Aucune clé personnelle n'est lue depuis la base ni depuis le navigateur.
     """
-    gemini_key = api_key or get_user_gemini_api_key(user_id)
-    openai_key = get_user_openai_api_key(user_id)
-    is_or_allowed = is_user_openrouter_allowed(user_id)
-    openrouter_key = get_openrouter_api_key() if is_or_allowed else None
+    openrouter_key = get_openrouter_api_key()
+    gemini_key = get_gemini_api_key()
+    openai_key = get_openai_api_key()
 
     if not gemini_key and not openai_key and not openrouter_key:
         raise ValueError(
-            "Aucune clé API configurée pour votre compte. Veuillez ajouter votre clé Google Gemini gratuite dans vos Paramètres."
+            "Le service IA n'est pas configuré côté serveur. Demandez à l'administrateur de définir OPENROUTER_API_KEY."
         )
 
-    # 1. Priorité Google Gemini
+    # 1. Priorité OpenRouter (clé serveur unique)
+    if openrouter_key:
+        try:
+            messages = []
+            if system_instruction:
+                messages.append({"role": "system", "content": system_instruction})
+            messages.append({"role": "user", "content": prompt})
+            return call_openrouter_chat_completion(
+                messages=messages,
+                api_key=openrouter_key,
+                temperature=temperature,
+                json_mode=json_mode,
+            )
+        except Exception as e_or:
+            logger.warning(f"Erreur appel OpenRouter dans call_llm : {redact_secrets(e_or)}")
+            if not gemini_key and not openai_key:
+                raise RuntimeError(f"Erreur avec OpenRouter : {redact_secrets(e_or)}")
+
+    # 2. Repli Google Gemini côté serveur (facultatif)
     if gemini_key:
         active_model = get_setting("GEMINI_ACTIVE_MODEL") or "gemini-3.5-flash"
         candidates = [
@@ -141,29 +157,11 @@ def call_llm(
                     logger.warning(f"Modèle {model_name} non disponible ({e_m}), essai du suivant...")
                     continue
         except Exception as e_genai:
-            logger.warning(f"Erreur client google-genai ({e_genai})")
-            if not openai_key and not openrouter_key:
-                raise RuntimeError(f"Erreur avec Google Gemini : {str(e_genai)}")
-
-    # 2. Priorité OpenRouter (si utilisateur autorisé par l'administrateur)
-    if openrouter_key:
-        try:
-            messages = []
-            if system_instruction:
-                messages.append({"role": "system", "content": system_instruction})
-            messages.append({"role": "user", "content": prompt})
-            return call_openrouter_chat_completion(
-                messages=messages,
-                api_key=openrouter_key,
-                temperature=temperature,
-                json_mode=json_mode,
-            )
-        except Exception as e_or:
-            logger.warning(f"Erreur appel OpenRouter dans call_llm: {e_or}")
+            logger.warning(f"Erreur client google-genai ({redact_secrets(e_genai)})")
             if not openai_key:
-                raise RuntimeError(f"Erreur avec OpenRouter : {str(e_or)}")
+                raise RuntimeError(f"Erreur avec Google Gemini : {redact_secrets(e_genai)}")
 
-    # 3. Fallback OpenAI
+    # 3. Fallback OpenAI (serveur)
     if openai_key:
         try:
             from openai import OpenAI
@@ -246,11 +244,11 @@ def call_openrouter_chat_completion(
             raise RuntimeError("Réponse OpenRouter vide ou inattendue.")
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
-        logger.error(f"Erreur HTTP OpenRouter {e.code}: {err_body}")
-        raise RuntimeError(f"Erreur OpenRouter ({e.code}): {err_body}")
+        logger.error(f"Erreur HTTP OpenRouter {e.code}: {redact_secrets(err_body)}")
+        raise RuntimeError(f"Erreur OpenRouter ({e.code}): {redact_secrets(err_body)}")
     except Exception as e:
-        logger.error(f"Erreur OpenRouter: {e}")
-        raise RuntimeError(f"Échec appel OpenRouter: {str(e)}")
+        logger.error(f"Erreur OpenRouter: {redact_secrets(e)}")
+        raise RuntimeError(f"Échec appel OpenRouter: {redact_secrets(e)}")
 
 
 def clean_json_output(raw_text: str) -> str:
@@ -1506,12 +1504,12 @@ def transcribe_audio_with_ai(
     if not audio_bytes or len(audio_bytes) < 100:
         return ""
 
-    gemini_key = api_key or get_user_gemini_api_key(user_id)
-    openai_key = get_user_openai_api_key(user_id)
+    gemini_key = api_key or get_gemini_api_key()
+    openai_key = get_openai_api_key()
 
     if not gemini_key and not openai_key:
         raise ValueError(
-            "Aucune clé API configurée. Veuillez ajouter votre clé Google Gemini gratuite dans vos Paramètres pour utiliser la transcription vocale."
+            "La transcription vocale n'est pas configurée côté serveur. L'administrateur doit définir GEMINI_API_KEY ou OPENAI_API_KEY."
         )
 
     # 1. Google Gemini
@@ -2339,9 +2337,8 @@ RÈGLES D'EXÉCUTION :
     )
 
 
-    # 3. Exécution via OpenRouter (si autorisé pour cet utilisateur) ou Gemini
-    is_or_allowed = is_user_openrouter_allowed(user_id)
-    openrouter_key = get_openrouter_api_key() if is_or_allowed else None
+    # 3. Exécution via la clé OpenRouter unique côté serveur
+    openrouter_key = get_openrouter_api_key()
 
     raw_html = ""
     if openrouter_key:

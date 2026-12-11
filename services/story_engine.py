@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from services.config_manager import get_openrouter_api_key
+from services.config_manager import get_openrouter_api_key, get_openrouter_image_model
 from services.voice_manager import clean_text_for_speech, get_server_tts_audio_base64
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ def generate_course_story_scenario(
     Transforme la leçon en une histoire vivante, découpée en 4 à 5 scènes captivantes,
     avec narration adaptée aux enfants, Tashkeel complet pour l'arabe, et prompts d'illustrations.
     """
-    from services.ai_engine import call_llm, call_openrouter_chat_completion, is_user_openrouter_allowed
+    from services.ai_engine import call_llm, call_openrouter_chat_completion
 
     truncated_text = (course_text or "")[:6000].strip()
     is_ar = language == "ar"
@@ -102,8 +102,7 @@ RÉPONDS STRICTEMENT SOUS FORME D'UN OBJET JSON VALIDE SANS TEXTE AVANT NI APRÈ
         "Tu réponds EXCLUSIVEMENT en JSON RFC 8259 valide sans texte avant ni après, et sans guillemets doubles internes non échappés."
     )
 
-    is_or_allowed = True if user_id is None else is_user_openrouter_allowed(user_id)
-    openrouter_key = get_openrouter_api_key() if is_or_allowed else None
+    openrouter_key = get_openrouter_api_key()
 
     raw_json = ""
     if openrouter_key:
@@ -178,28 +177,25 @@ RÉPONDS STRICTEMENT SOUS FORME D'UN OBJET JSON VALIDE SANS TEXTE AVANT NI APRÈ
 
 def generate_scene_illustration(image_prompt: str, output_path: str, user_id: Optional[int] = None) -> bool:
     """
-    Génère l'illustration d'une scène à l'aquarelle via OpenRouter (google/gemini-2.5-flash-image)
+    Génère l'illustration d'une scène via OpenRouter (modèle image configurable)
     ou produit une carte visuelle élégante de secours en cas d'indisponibilité.
     """
-    from services.ai_engine import is_user_openrouter_allowed
-
-    is_allowed = True if user_id is None else is_user_openrouter_allowed(user_id)
-    key = get_openrouter_api_key() if is_allowed else None
+    key = get_openrouter_api_key()
 
     target = Path(output_path)
     target.parent.mkdir(parents=True, exist_ok=True)
 
+    # Sécurité IA : Évite le rejet par les filtres de politiques d'images sur les noms propres et symboles sensibles
+    safe_prompt = re.sub(r"\b(Adolf\s+Hitler|Hitler|Führer|Fuhrer)\b", "a dramatic 1930s orator", image_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(Nazi|Nazism)\b", "1930s historical German", safe_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(Swastika)\b", "vintage eagle emblem", safe_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(arms factories|weapons|guns|iron chains)\b", "industrial clockwork gears and grand architecture", safe_prompt, flags=re.IGNORECASE)
+    safe_prompt = re.sub(r"\b(racial purity|racism|star of david|tanks)\b", "historical maps and vintage city streets", safe_prompt, flags=re.IGNORECASE)
+
     if key:
         try:
-            # Sécurité IA : Évite le rejet par les filtres de politiques d'images sur les noms propres et symboles sensibles
-            safe_prompt = re.sub(r"\b(Adolf\s+Hitler|Hitler|Führer|Fuhrer)\b", "a dramatic 1930s orator", image_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(Nazi|Nazism)\b", "1930s historical German", safe_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(Swastika)\b", "vintage eagle emblem", safe_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(arms factories|weapons|guns|iron chains)\b", "industrial clockwork gears and grand architecture", safe_prompt, flags=re.IGNORECASE)
-            safe_prompt = re.sub(r"\b(racial purity|racism|star of david|tanks)\b", "historical maps and vintage city streets", safe_prompt, flags=re.IGNORECASE)
-
             payload = {
-                "model": "google/gemini-2.5-flash-image",
+                "model": get_openrouter_image_model(),
                 "messages": [{"role": "user", "content": safe_prompt}],
             }
             req = urllib.request.Request(

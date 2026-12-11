@@ -1,6 +1,6 @@
 # 🎓 Ecole Adnane — Révision & Préparation au Brevet 3AC (Maroc)
 
-Application web 100% Python propulsée par **Streamlit**, **SQLite** et **Google Gemini (Free Tier)**, spécialement conçue pour un collégien de 14 ans préparant ses examens normalisés (local et régional) de **3ème Année de Collège au Maroc (3AC)**.
+Application web 100% Python propulsée par **Streamlit**, **SQLite** et **OpenRouter**, spécialement conçue pour un collégien de 14 ans préparant ses examens normalisés (local et régional) de **3ème Année de Collège au Maroc (3AC)**.
 
 ---
 
@@ -19,9 +19,11 @@ Application web 100% Python propulsée par **Streamlit**, **SQLite** et **Google
   - Glisser-déposer de plusieurs PDFs simultanément.
   - Détection automatique des doublons par hachage cryptographique **SHA-256**.
   - Module prêt pour la synchronisation Google Classroom.
-- **Configuration sans terminal & Guide 2 minutes :**
-  - Formulaire intégré avec masquage de clé et bouton de test de ping immédiat (vert/rouge).
-  - Guide interactif pas à pas pour obtenir une clé Gemini 100% gratuite sans carte bancaire sur Google AI Studio.
+- **Clé OpenRouter centralisée côté serveur :**
+  - Une seule clé `OPENROUTER_API_KEY` est définie dans l'environnement du serveur et utilisée par tous les élèves approuvés.
+  - Aucune clé API n'est demandée, affichée ou stockée depuis le navigateur.
+- **Inscriptions contrôlées :**
+  - Le premier compte devient administrateur ; les nouveaux élèves restent en attente jusqu'à validation par l'administrateur.
 
 ---
 
@@ -41,10 +43,11 @@ EcoleAdnane/
 │
 ├── services/
 │   ├── __init__.py
-│   ├── config_manager.py       # Gestion sécurisée des clés API (.env & SQLite) et ping de test
+│   ├── config_manager.py       # Clé OpenRouter serveur, priorités de configuration, chiffrement des anciens secrets
+│   ├── secret_store.py         # Chiffrement Fernet et rédaction des secrets dans les logs
 │   ├── pdf_parser.py           # Extraction pypdf, détection linguistique (FR/AR) et heuristiques 3AC
 │   ├── downloader.py           # Stockage persistant, SHA-256 déduplication, Classroom API
-│   └── ai_engine.py            # Couche LLM unifiée (Gemini / OpenAI), prompts 3AC bilingues
+│   └── ai_engine.py            # Couche LLM unifiée (OpenRouter prioritaire, repli Gemini/OpenAI serveur)
 │
 └── storage/                    # Stockage local sécurisé
     ├── ecole_adnane.db         # Base de données SQLite
@@ -79,12 +82,129 @@ L'application s'ouvrira automatiquement dans votre navigateur à l'adresse : `ht
 
 ---
 
-## 🔑 Configuration de la Clé API (En 2 Minutes)
+## 🔑 Ajouter la clé OpenRouter (variable d'environnement système)
 
-1. Ouvrez l'application et allez dans l'onglet **⚙️ Configuration & Guide**.
-2. Suivez le lien direct vers [Google AI Studio - Clés API](https://aistudio.google.com/api-keys) pour générer votre clé d'API gratuite en cliquant sur **"Créer une clé API"** (Niveau sans frais, aucune carte bancaire requise).
-3. Collez la clé dans le champ prévu et cliquez sur **💾 Enregistrer la clé**.
-4. Cliquez sur **🔍 Tester la connexion** : un badge vert vous confirmera immédiatement que l'IA est prête !
+L'application n'accepte plus aucune clé API depuis le navigateur. Une **seule clé OpenRouter** est définie dans l'environnement du **système** et utilisée par tous les élèves approuvés.
+
+> La clé n'est **jamais lue depuis le `.env` de l'application**. Ne la placez pas dans le dossier du projet. Utilisez l'environnement systemd, Docker, le shell, ou Streamlit Secrets sur le Cloud.
+
+### 1. Créer la clé
+
+1. Ouvrez [openrouter.ai/keys](https://openrouter.ai/keys).
+2. Cliquez sur **Create Key**, donnez-lui un nom (par exemple `ecole-adnane`).
+3. Définissez si possible un **plafond de dépenses** adapté.
+4. Copiez la clé `sk-or-v1-...` : elle ne sera plus affichée ensuite.
+
+### 2. Déclarer la variable sur le serveur (systemd)
+
+Créez un fichier d'environnement **hors du dossier de l'application** :
+
+```bash
+sudo install -d -m 700 /etc/openrouter
+sudo install -m 600 /dev/null /etc/openrouter/openrouter.env
+sudo nano /etc/openrouter/openrouter.env
+```
+
+Contenu :
+
+```bash
+OPENROUTER_API_KEY=sk-or-v1-...
+```
+
+Puis créez un drop-in systemd :
+
+```bash
+sudo install -d -m 755 /etc/systemd/system/ecoleadnane.service.d
+sudo tee /etc/systemd/system/ecoleadnane.service.d/openrouter.conf >/dev/null <<'EOF'
+[Service]
+EnvironmentFile=/etc/openrouter/openrouter.env
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart ecoleadnane
+```
+
+Le fichier `/etc/openrouter/openrouter.env` doit rester en `root:root` mode `600`.
+
+### 2 bis. Partager la clé avec les autres applications
+
+Le même fichier peut alimenter toutes les applications du serveur. Pour chaque
+service systemd concerné, créez un drop-in identique :
+
+```bash
+sudo install -d -m 755 /etc/systemd/system/<service>.service.d
+sudo tee /etc/systemd/system/<service>.service.d/openrouter.conf >/dev/null <<'EOF'
+[Service]
+EnvironmentFile=-/etc/openrouter/openrouter.env
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart <service>
+```
+
+Sur ce serveur, `ecoleadnane`, `school-arabee` et `mizane` utilisent déjà ce
+fichier partagé. Pour un conteneur Docker : `--env-file /etc/openrouter/openrouter.env`
+(ou `env_file` dans Compose). Ne dupliquez pas la clé dans les `.env` des projets.
+
+### 3. Autres environnements
+
+- **Docker** : `docker run -e OPENROUTER_API_KEY=...` ou `--env-file` externe.
+- **Shell (développement local)** : `export OPENROUTER_API_KEY=sk-or-v1-...` avant `streamlit run app.py`.
+- **Streamlit Community Cloud** : dans **Settings > Secrets** :
+
+```toml
+OPENROUTER_API_KEY = "sk-or-v1-..."
+```
+
+### 4. Vérifier sans afficher la clé
+
+```bash
+sudo systemctl restart ecoleadnane
+systemctl is-active ecoleadnane
+curl -I https://ecole.code-xpert.net
+
+# Vérifie que la variable est bien transmise au processus, sans afficher sa valeur
+PID=$(systemctl show -p MainPID --value ecoleadnane)
+tr '\0' '\n' < /proc/$PID/environ | grep -q '^OPENROUTER_API_KEY=' && echo "VARIABLE_PRESENTE"
+```
+
+Dans **Configuration Système**, l'administrateur voit un badge vert si la clé système est détectée. Aucun champ de saisie de clé n'est exposé aux élèves.
+
+### 5. Rotation / compromission
+
+1. Révoquez l'ancienne clé sur [openrouter.ai/keys](https://openrouter.ai/keys).
+2. Créez une nouvelle clé et remplacez-la dans `/etc/openrouter/openrouter.env`.
+3. Redémarrez le service : `sudo systemctl restart ecoleadnane`.
+4. Supprimez les anciennes copies de la clé (fichiers texte, `.env` obsolètes, sauvegardes exportées avant ce correctif).
+
+> Ne committez jamais `openrouter.env` ni une clé réelle. En cas d'exposition, la révocation côté OpenRouter est prioritaire : changer la variable système ne suffit pas si l'ancienne clé reste active.
+
+Le modèle OpenRouter par défaut est `deepseek/deepseek-v4-flash` (texte, 1M de contexte, très économique). Il reste configurable dans l'interface admin (`OPENROUTER_MODEL` dans `.env`). Les illustrations utilisent un modèle image séparé ; la dictée vocale reste facultative via Gemini/OpenAI côté serveur.
+
+---
+
+## 🖼️ Images générées via OpenRouter
+
+L'application reste **100 % OpenRouter** : aucune autre clé ni fournisseur externe.
+OpenRouter ne propose actuellement que des modèles image Google/OpenAI ; il n'existe
+pas d'alternative non-Google réellement moins chère dans son catalogue.
+
+Modèles image OpenRouter utilisables via `OPENROUTER_IMAGE_MODEL` :
+
+| Modèle | Coût indicatif / image | Remarque |
+|---|---:|---|
+| `google/gemini-3.1-flash-lite-image` | ~0,034 $ | Le moins cher, mais peut ajouter du texte |
+| `google/gemini-nano-banana-2.1` (défaut) | ~0,036 $ | Bon rendu aquarelle, sans texte |
+| `google/gemini-2.5-flash-image` | ~0,039 $ | Ancien défaut |
+| `openai/gpt-5.4-image-2` | plus élevé | Alternative OpenAI, pas économique |
+
+Le modèle se règle dans `.env` :
+
+```bash
+OPENROUTER_IMAGE_MODEL=google/gemini-nano-banana-2.1
+```
+
+Les images déjà générées sont réutilisées et ne sont pas régénérées. Pour réduire
+davantage le coût, limiter le nombre d'images par histoire/guide et privilégier les
+visuels locaux (SVG/PIL) pour les schémas sans illustration artistique.
 
 ---
 

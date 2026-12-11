@@ -35,10 +35,105 @@ from models.database import (
     resolve_course_file_path,
 )
 from services.downloader import get_user_storage_dir, USERS_DIR, STORAGE_DIR
+from services.secret_store import SECRET_SETTING_KEYS
 
 logger = logging.getLogger(__name__)
 
 SQLITE_HEADER = b"SQLite format 3\x00"
+
+
+def _is_sensitive_backup_file(path: Path) -> bool:
+    """Exclut les fichiers d'identifiants et de secrets des archives exportées."""
+    name = path.name.lower()
+    if name in {"credentials.json", "token.json", "secrets.toml", ".env", ".ea_master_key"}:
+        return True
+    if name.startswith(".env"):
+        return True
+    if name.endswith((".key", ".pem", ".p12", ".pfx")):
+        return True
+    if "oauth" in name and name.endswith(".json"):
+        return True
+    return False
+
+
+def _sanitized_database_bytes() -> bytes:
+    """
+    Copie la base SQLite sans les secrets (clés API, jetons OAuth) avant export.
+    VACUUM est exécuté pour éviter que les valeurs supprimées ne restent dans les
+    pages libres du fichier exporté.
+    """
+    db_path = get_db_path()
+    init_db(db_path)
+
+    fd, tmp_name = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    try:
+        src = sqlite3.connect(str(db_path))
+        dst = sqlite3.connect(tmp_name)
+        try:
+            src.backup(dst)
+            dst.execute("PRAGMA secure_delete = ON")
+            keys = tuple(sorted(SECRET_SETTING_KEYS))
+            placeholders = ",".join("?" for _ in keys)
+            dst.execute(f"DELETE FROM settings WHERE key IN ({placeholders})", keys)
+            dst.execute(f"DELETE FROM user_settings WHERE key IN ({placeholders})", keys)
+            dst.commit()
+            try:
+                dst.execute("VACUUM")
+                dst.commit()
+            except sqlite3.DatabaseError as e_vacuum:
+                logger.warning("VACUUM de la copie de sauvegarde ignoré : %s", e_vacuum)
+        finally:
+            dst.close()
+            src.close()
+        with open(tmp_name, "rb") as f:
+            return f.read()
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+
+
+def _read_current_secret_rows() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Lit les secrets locaux pour les préserver lors d'une restauration."""
+    keys = tuple(sorted(SECRET_SETTING_KEYS))
+    placeholders = ",".join("?" for _ in keys)
+    conn = get_connection()
+    try:
+        global_rows = [dict(r) for r in conn.execute(
+            f"SELECT key, value FROM settings WHERE key IN ({placeholders})", keys
+        ).fetchall()]
+        user_rows = [dict(r) for r in conn.execute(
+            f"SELECT user_id, key, value FROM user_settings WHERE key IN ({placeholders})", keys
+        ).fetchall()]
+        return global_rows, user_rows
+    except Exception:
+        return [], []
+    finally:
+        conn.close()
+
+
+def _reapply_secret_rows(global_rows: List[Dict[str, Any]], user_rows: List[Dict[str, Any]]) -> None:
+    """Réapplique les secrets locaux après le remplacement de la base par une sauvegarde."""
+    if not global_rows and not user_rows:
+        return
+    conn = get_connection()
+    try:
+        with conn:
+            for row in global_rows:
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    (row["key"], row["value"]),
+                )
+            for row in user_rows:
+                if conn.execute("SELECT 1 FROM users WHERE id = ?", (row["user_id"],)).fetchone():
+                    conn.execute(
+                        "INSERT OR REPLACE INTO user_settings (user_id, key, value) VALUES (?, ?, ?)",
+                        (row["user_id"], row["key"], row["value"]),
+                    )
+    finally:
+        conn.close()
 
 
 def is_safe_extract_path(dest_dir: Path, target_path: Path) -> bool:
@@ -542,15 +637,17 @@ def export_global_backup() -> bytes:
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        # 1. Base SQLite complète
+        # 1. Base SQLite complète, nettoyée de tous les secrets
         if db_path.exists():
-            zf.write(db_path, arcname="ecole_adnane.db")
+            zf.writestr("ecole_adnane.db", _sanitized_database_bytes())
 
         # 2. Dossiers des utilisateurs (storage/users/)
         if USERS_DIR.exists():
             for root, _, files in os.walk(USERS_DIR):
                 for f in files:
                     full_p = Path(root) / f
+                    if _is_sensitive_backup_file(full_p):
+                        continue
                     rel_p = full_p.relative_to(STORAGE_DIR)
                     zf.write(full_p, arcname=str(rel_p))
 
@@ -558,7 +655,7 @@ def export_global_backup() -> bytes:
         legacy_dir = STORAGE_DIR / "cours"
         if legacy_dir.exists():
             for f in legacy_dir.iterdir():
-                if f.is_file() and (f.suffix.lower() == ".pdf" or f.name.endswith(".mindmap.md")):
+                if f.is_file() and not _is_sensitive_backup_file(f) and (f.suffix.lower() == ".pdf" or f.name.endswith(".mindmap.md")):
                     zf.write(f, arcname=f"cours/{f.name}")
 
         # 4. Dossiers des guides et histoires générés (static/guides et static/stories)
@@ -609,6 +706,8 @@ def restore_global_backup(file_bytes: bytes) -> Dict[str, Any]:
     db_path = get_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+    existing_global_secrets, existing_user_secrets = _read_current_secret_rows()
 
     # 1. Sauvegarder en mémoire les utilisateurs actuels au cas où la base restaurée n'a pas de table users
     existing_users = []
@@ -707,8 +806,15 @@ def restore_global_backup(file_bytes: bytes) -> Dict[str, Any]:
                     cur_re = conn_re.cursor()
                     for u in existing_users:
                         cur_re.execute(
-                            "INSERT OR REPLACE INTO users (id, email, name, avatar_url, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                            (u["id"], u["email"], u["name"], u.get("avatar_url"), u["role"], u.get("created_at")),
+                            """
+                            INSERT OR REPLACE INTO users
+                            (id, email, name, avatar_url, role, is_blocked, is_approved, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                u["id"], u["email"], u["name"], u.get("avatar_url"), u["role"],
+                                u.get("is_blocked", 0), u.get("is_approved", 1), u.get("created_at"),
+                            ),
                         )
                     for s in existing_settings:
                         cur_re.execute(
@@ -717,6 +823,14 @@ def restore_global_backup(file_bytes: bytes) -> Dict[str, Any]:
                         )
             finally:
                 conn_re.close()
+
+        _reapply_secret_rows(existing_global_secrets, existing_user_secrets)
+
+        try:
+            from services.config_manager import migrate_plaintext_secrets
+            migrate_plaintext_secrets()
+        except Exception as e_secret:
+            logger.warning("Chiffrement des secrets restaurés impossible : %s", e_secret)
 
         stats = get_backup_summary()
         return {
@@ -743,20 +857,24 @@ def export_backup_zip() -> bytes:
 
 
 def export_database_file() -> bytes:
-    """Retourne directement les octets du fichier SQLite ecole_adnane.db."""
-    db_path = get_db_path()
-    init_db(db_path)
-    with open(db_path, "rb") as f:
-        return f.read()
+    """Retourne une copie nettoyée de la base SQLite (sans clés API ni jetons OAuth)."""
+    return _sanitized_database_bytes()
 
 
 def restore_backup(file_bytes: bytes, filename: str) -> Dict[str, Any]:
     """Compatibilité : restauration globale par défaut si appelé directement."""
     if filename.lower().endswith((".db", ".sqlite")) or file_bytes.startswith(SQLITE_HEADER):
         db_path = get_db_path()
+        global_secrets, user_secrets = _read_current_secret_rows()
         with open(db_path, "wb") as f:
             f.write(file_bytes)
         init_db(db_path)
+        _reapply_secret_rows(global_secrets, user_secrets)
+        try:
+            from services.config_manager import migrate_plaintext_secrets
+            migrate_plaintext_secrets()
+        except Exception as e_secret:
+            logger.warning("Chiffrement des secrets restaurés impossible : %s", e_secret)
         stats = get_backup_summary()
         return {"success": True, "message": "Base SQLite restaurée avec succès !", "stats": stats}
     return restore_global_backup(file_bytes)

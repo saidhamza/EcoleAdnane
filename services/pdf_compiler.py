@@ -46,7 +46,9 @@ def compile_html_to_pdf_headless(html_url_or_path: str, output_pdf_path: Path, t
     temp_profile = temp_dir / f"chrome_prof_{temp_id}"
 
     # Setup environment: crucial for www-data where $HOME=/var/www (read-only)
-    env = os.environ.copy()
+    # Aucun secret d'API ne doit être hérité par le navigateur headless.
+    from services.secret_store import scrub_environment
+    env = scrub_environment(os.environ)
     env["HOME"] = str(temp_dir)
 
     cmd = [

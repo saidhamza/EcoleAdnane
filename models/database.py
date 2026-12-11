@@ -28,6 +28,7 @@ __all__ = [
     "create_or_get_google_user",
     "list_users",
     "set_user_blocked_status",
+    "set_user_approved_status",
     "update_user_role",
     "delete_user_account",
     "update_user_name",
@@ -67,8 +68,10 @@ __all__ = [
     "extract_real_course_concepts",
     "get_setting",
     "set_setting",
+    "delete_setting",
     "get_user_setting",
     "set_user_setting",
+    "delete_user_setting",
     "BADGE_CATALOG",
     "COURSE_BADGE_CATALOG",
     "COURSE_BADGE_CATALOG_MAP",
@@ -134,6 +137,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
                     avatar_url TEXT,
                     role TEXT NOT NULL CHECK(role IN ('admin', 'student')),
                     is_blocked INTEGER NOT NULL DEFAULT 0,
+                    is_approved INTEGER NOT NULL DEFAULT 0,
                     has_custom_name INTEGER NOT NULL DEFAULT 0,
                     age INTEGER DEFAULT 14,
                     level TEXT DEFAULT '3AC',
@@ -270,6 +274,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
             if "is_blocked" not in user_cols:
                 cur.execute("ALTER TABLE users ADD COLUMN is_blocked INTEGER NOT NULL DEFAULT 0")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_users_blocked ON users(is_blocked)")
+            if "is_approved" not in user_cols:
+                # Les comptes déjà existants (dont Adnane) restent approuvés.
+                cur.execute("ALTER TABLE users ADD COLUMN is_approved INTEGER NOT NULL DEFAULT 1")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_users_approved ON users(is_approved)")
             if "has_custom_name" not in user_cols:
                 cur.execute("ALTER TABLE users ADD COLUMN has_custom_name INTEGER NOT NULL DEFAULT 0")
             if "age" not in user_cols:
@@ -539,6 +547,7 @@ def create_or_get_google_user(
 
             if existing:
                 user_dict = dict(existing)
+                user_dict.setdefault("is_approved", 1)
                 # Vérification de suspension de compte
                 if user_dict.get("is_blocked", 0) == 1:
                     raise PermissionError("⛔ Ce compte a été suspendu par l'administrateur. Veuillez contacter votre établissement.")
@@ -568,12 +577,15 @@ def create_or_get_google_user(
 
             default_age = 14
             default_level = "3AC"
+            # Le premier compte (admin) est approuvé d'office. Les nouveaux élèves
+            # restent en attente jusqu'à validation explicite par l'administrateur.
+            is_approved = 1 if role == "admin" else 0
             cur.execute(
                 """
-                INSERT INTO users (email, name, avatar_url, role, is_blocked, has_custom_name, age, level)
-                VALUES (?, ?, ?, ?, 0, 0, ?, ?)
+                INSERT INTO users (email, name, avatar_url, role, is_blocked, is_approved, has_custom_name, age, level)
+                VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)
                 """,
-                (clean_email, name, avatar_url, role, default_age, default_level),
+                (clean_email, name, avatar_url, role, is_approved, default_age, default_level),
             )
             new_id = cur.lastrowid
 
@@ -584,6 +596,7 @@ def create_or_get_google_user(
                 "avatar_url": avatar_url,
                 "role": role,
                 "is_blocked": 0,
+                "is_approved": is_approved,
                 "has_custom_name": 0,
                 "age": default_age,
                 "level": default_level,
@@ -596,6 +609,7 @@ def create_or_get_google_user(
 def list_users(
     role: Optional[str] = None,
     is_blocked: Optional[bool] = None,
+    is_approved: Optional[bool] = None,
 ) -> List[Dict[str, Any]]:
     """Liste les utilisateurs de la plateforme (filtrable par rôle et statut)."""
     conn = get_connection()
@@ -609,9 +623,49 @@ def list_users(
         if is_blocked is not None:
             query += " AND is_blocked = ?"
             params.append(1 if is_blocked else 0)
+        if is_approved is not None:
+            query += " AND is_approved = ?"
+            params.append(1 if is_approved else 0)
         query += " ORDER BY id ASC"
         cur.execute(query, params)
         return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def set_user_approved_status(
+    target_user_id: int,
+    is_approved: bool,
+    requesting_admin_id: Optional[int] = None,
+) -> Tuple[bool, str]:
+    """
+    Approuve ou remet en attente un compte élève.
+    - Un administrateur ne peut pas modifier son propre statut d'approbation.
+    - Le statut d'un administrateur ne peut pas être retiré.
+    - La révocation supprime immédiatement les sessions actives de l'élève.
+    """
+    if requesting_admin_id is not None and target_user_id == requesting_admin_id:
+        return False, "Vous ne pouvez pas modifier votre propre statut d'approbation."
+
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM users WHERE id = ?", (target_user_id,))
+            target = cur.fetchone()
+            if not target:
+                return False, "Utilisateur introuvable."
+
+            target_dict = dict(target)
+            if target_dict.get("role") == "admin":
+                return False, "Un compte administrateur est toujours approuvé."
+
+            new_val = 1 if is_approved else 0
+            cur.execute("UPDATE users SET is_approved = ? WHERE id = ?", (new_val, target_user_id))
+            if not is_approved:
+                cur.execute("DELETE FROM user_sessions WHERE user_id = ?", (target_user_id,))
+            status_text = "approuvé" if is_approved else "remis en attente de validation"
+            return True, f"Le compte de {target_dict['name']} a été {status_text}."
     finally:
         conn.close()
 
@@ -690,7 +744,10 @@ def update_user_role(
                 if other_admins < 1:
                     return False, "Impossible de rétrograder le dernier administrateur de la plateforme."
 
-            cur.execute("UPDATE users SET role = ? WHERE id = ?", (new_role, target_user_id))
+            cur.execute(
+                "UPDATE users SET role = ?, is_approved = CASE WHEN ? = 'admin' THEN 1 ELSE is_approved END WHERE id = ?",
+                (new_role, new_role, target_user_id),
+            )
             role_label = "Administrateur" if new_role == "admin" else "Élève"
             return True, f"Le rôle de {target_dict['name']} a été mis à jour vers '{role_label}' avec succès."
     finally:
@@ -1070,6 +1127,7 @@ def get_user_from_session_token(token: Optional[str]) -> Optional[Dict[str, Any]
                 "avatar_url": row_dict.get("avatar_url"),
                 "role": row_dict["role"],
                 "is_blocked": row_dict.get("is_blocked", 0),
+                "is_approved": row_dict.get("is_approved", 1),
                 "has_custom_name": row_dict.get("has_custom_name", 0),
                 "age": row_dict.get("age", 14),
                 "level": row_dict.get("level"),
@@ -1113,7 +1171,10 @@ def get_global_admin_kpis() -> Dict[str, Any]:
         cur.execute("SELECT COUNT(*) FROM users WHERE role = 'student'")
         total_students = cur.fetchone()[0]
 
-        cur.execute("SELECT COUNT(*) FROM users WHERE role = 'student' AND (is_blocked = 0 OR is_blocked IS NULL)")
+        cur.execute("SELECT COUNT(*) FROM users WHERE role = 'student' AND is_approved = 0")
+        pending_students = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM users WHERE role = 'student' AND (is_blocked = 0 OR is_blocked IS NULL) AND is_approved = 1")
         active_students = cur.fetchone()[0]
 
         cur.execute("SELECT COUNT(*) FROM users WHERE role = 'student' AND is_blocked = 1")
@@ -1149,6 +1210,7 @@ def get_global_admin_kpis() -> Dict[str, Any]:
                 u.email,
                 u.role,
                 COALESCE(u.is_blocked, 0) as is_blocked,
+                COALESCE(u.is_approved, 0) as is_approved,
                 u.created_at,
                 COALESCE(u.age, 14) as age,
                 u.level,
@@ -1187,6 +1249,7 @@ def get_global_admin_kpis() -> Dict[str, Any]:
         return {
             "total_students": total_students,
             "active_students": active_students,
+            "pending_students": pending_students,
             "blocked_students": blocked_students,
             "total_admins": total_admins,
             "total_courses": total_courses,
@@ -1229,6 +1292,16 @@ def set_user_setting(user_id: int, key: str, value: str) -> None:
                 """,
                 (user_id, key, value),
             )
+    finally:
+        conn.close()
+
+
+def delete_user_setting(user_id: int, key: str) -> None:
+    """Supprime un paramètre isolé propre à un utilisateur (clé API compromise, etc.)."""
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute("DELETE FROM user_settings WHERE user_id = ? AND key = ?", (user_id, key))
     finally:
         conn.close()
 
@@ -2491,6 +2564,16 @@ def set_setting(key: str, value: str) -> None:
                 """,
                 (key, value),
             )
+    finally:
+        conn.close()
+
+
+def delete_setting(key: str) -> None:
+    """Supprime un paramètre global (clé API compromise, etc.)."""
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute("DELETE FROM settings WHERE key = ?", (key,))
     finally:
         conn.close()
 
