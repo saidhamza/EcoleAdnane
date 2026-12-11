@@ -56,6 +56,11 @@ __all__ = [
     "save_quiz_attempt",
     "get_quiz_stats",
     "get_attempted_quiz_levels",
+    "create_background_job",
+    "update_background_job",
+    "get_unnotified_jobs",
+    "acknowledge_jobs",
+    "recover_interrupted_jobs",
     "add_chat_message",
     "get_chat_history",
     "clear_chat_history",
@@ -246,6 +251,22 @@ def init_db(db_path: Optional[Path] = None) -> None:
                     FOREIGN KEY (course_id) REFERENCES courses (id) ON DELETE CASCADE,
                     UNIQUE(user_id, course_id, concept_title)
                 );
+
+                CREATE TABLE IF NOT EXISTS background_jobs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    course_id INTEGER,
+                    kind TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    url TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    message TEXT,
+                    notified INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_background_jobs_user_status ON background_jobs(user_id, status, notified);
 
                 CREATE TABLE IF NOT EXISTS user_badges (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2379,6 +2400,80 @@ def save_quiz_attempt(
                 (user_id, course_id, quiz_id, score, total_questions, json.dumps(answers, ensure_ascii=False)),
             )
             return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def create_background_job(user_id: int, course_id: Optional[int], kind: str, label: str, url: Optional[str] = None) -> int:
+    """Crée un suivi de génération en arrière-plan pour prévenir l'élève à la fin."""
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute(
+                "INSERT INTO background_jobs (user_id, course_id, kind, label, url, status) VALUES (?, ?, ?, ?, ?, 'pending')",
+                (user_id, course_id, kind, label, url),
+            )
+            return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def update_background_job(job_id: int, status: str, message: str = "") -> None:
+    """Met à jour l'état d'une génération en arrière-plan."""
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE background_jobs SET status = ?, message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, message[:1000], job_id),
+            )
+    finally:
+        conn.close()
+
+
+def get_unnotified_jobs(user_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+    """Retourne les générations terminées qui n'ont pas encore été annoncées."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, user_id, course_id, kind, label, url, status, message, created_at
+            FROM background_jobs
+            WHERE user_id = ? AND status IN ('done', 'error') AND notified = 0
+            ORDER BY id ASC LIMIT ?
+            """,
+            (user_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def acknowledge_jobs(user_id: int, job_ids: List[int]) -> None:
+    """Marque des notifications comme affichées."""
+    if not job_ids:
+        return
+    placeholders = ",".join("?" for _ in job_ids)
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                f"UPDATE background_jobs SET notified = 1 WHERE user_id = ? AND id IN ({placeholders})",
+                (user_id, *job_ids),
+            )
+    finally:
+        conn.close()
+
+
+def recover_interrupted_jobs() -> None:
+    """Marque comme interrompus les jobs laissés en cours par un redémarrage."""
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE background_jobs SET status = 'error', message = 'Génération interrompue par un redémarrage.', updated_at = CURRENT_TIMESTAMP WHERE status IN ('pending', 'running')"
+            )
     finally:
         conn.close()
 

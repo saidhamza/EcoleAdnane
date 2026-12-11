@@ -10,21 +10,24 @@ from urllib.parse import urlencode
 
 import requests
 from fastapi import BackgroundTasks, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markdown import markdown
 
 from models.database import (
     MOROCCAN_SCHOOL_LEVELS,
+    acknowledge_jobs,
     add_chat_message,
     complete_user_onboarding,
+    create_background_job,
     create_or_get_google_user,
     create_user_session,
     delete_user_account,
     delete_user_session,
     get_chat_history,
     get_attempted_quiz_levels,
+    get_unnotified_jobs,
     get_course_animation,
     get_course_by_id,
     get_course_explanatory_guide_pdf,
@@ -46,9 +49,11 @@ from models.database import (
     list_users,
     resolve_course_file_path,
     save_quiz,
+    recover_interrupted_jobs,
     save_quiz_attempt,
     set_user_approved_status,
     set_user_blocked_status,
+    update_background_job,
     update_course_metadata,
     update_user_age,
     update_user_level,
@@ -101,6 +106,10 @@ PREP_ATTEMPTED: set[tuple[int, Optional[int]]] = set()
 TASK_ERRORS: Dict[str, str] = {}
 
 init_db()
+try:
+    recover_interrupted_jobs()
+except Exception:
+    pass
 
 
 # ---------------------------------------------------------------------------
@@ -201,6 +210,13 @@ def _flash_redirect(url: str, message: str = "", error: str = "") -> RedirectRes
     sep = "&" if "?" in url else "?"
     query = urlencode({"msg": message, "err": error})
     return RedirectResponse(f"{url}{sep}{query}", status_code=303)
+
+
+def _new_job(user_id: int, course_id: Optional[int], kind: str, label: str, url: Optional[str]) -> Optional[int]:
+    try:
+        return create_background_job(user_id, course_id, kind, label, url)
+    except Exception:
+        return None
 
 
 def _gate(request: Request, admin_required: bool = False):
@@ -471,9 +487,10 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
     prep_owner_id = course.get("user_id")
     prep_key = (course_id, prep_owner_id)
     if needs_core and prep_key not in PREPARING and prep_key not in PREP_ATTEMPTED:
+        job_id = _new_job(user["id"], course_id, "prep", f"Préparation du cours « {course.get('title', 'Cours')} »", f"/courses/{course_id}")
         PREPARING.add(prep_key)
         PREP_ATTEMPTED.add(prep_key)
-        background.add_task(_run_prep, course_id, prep_owner_id)
+        background.add_task(_run_prep, course_id, prep_owner_id, job_id)
     preparing = prep_key in PREPARING
     prep_error = TASK_ERRORS.get(f"prep:{course_id}", "") if (needs_core and prep_key not in PREPARING) else ""
     quiz_levels = ("facile", "moyen", "difficile")
@@ -679,14 +696,23 @@ def admin_student_course_pdf(request: Request, student_id: int, course_id: int, 
     )
 
 
-def _run_prep(course_id: int, user_id: Optional[int]) -> None:
+def _run_prep(course_id: int, user_id: Optional[int], job_id: Optional[int] = None) -> None:
     key = (course_id, user_id)
+    if job_id:
+        update_background_job(job_id, "running")
     try:
         prep_result = prepare_course_core(course_id, user_id)
         if prep_result.get("errors"):
-            TASK_ERRORS[f"prep:{course_id}"] = " ".join(str(x) for x in prep_result["errors"])[:500]
+            message = " ".join(str(x) for x in prep_result["errors"])[:500]
+            TASK_ERRORS[f"prep:{course_id}"] = message
+            if job_id:
+                update_background_job(job_id, "error", message)
+        elif job_id:
+            update_background_job(job_id, "done", "Fiche, carte mentale et quiz prêts.")
     except Exception as e:
         TASK_ERRORS[f"prep:{course_id}"] = str(e)
+        if job_id:
+            update_background_job(job_id, "error", str(e))
     finally:
         PREPARING.discard(key)
 
@@ -704,9 +730,10 @@ def refresh_course(course_id: int, request: Request, background: BackgroundTasks
     owner_id = course.get("user_id")
     key = (course_id, owner_id)
     if key not in PREPARING:
+        job_id = _new_job(user["id"], course_id, "prep", f"Préparation du cours « {course.get('title', 'Cours')} »", f"/courses/{course_id}")
         PREPARING.add(key)
         PREP_ATTEMPTED.add(key)
-        background.add_task(_run_prep, course_id, owner_id)
+        background.add_task(_run_prep, course_id, owner_id, job_id)
     return _flash_redirect(f"/courses/{course_id}?tab=learn", message="Préparation relancée.")
 
 
@@ -820,11 +847,15 @@ def create_asset(request: Request, course_id: int, kind: str, background: Backgr
         return RedirectResponse(f"/courses/{course_id}?tab=create", status_code=303)
     if not get_openrouter_api_key():
         return _flash_redirect(f"/courses/{course_id}?tab=create", error="Le service IA n'est pas configuré.")
-    background.add_task(_run_create, kind, course, user["id"])
-    return _flash_redirect(f"/courses/{course_id}?tab=create", message="Création lancée en arrière-plan. Actualisez dans quelques instants.")
+    labels = {"guide": "Guide visuel", "story": "Album illustré", "simulation": "Simulation"}
+    job_id = _new_job(user["id"], course_id, kind, f"{labels.get(kind, 'Support')} · « {course.get('title', 'Cours')} »", f"/courses/{course_id}?tab=create")
+    background.add_task(_run_create, kind, course, user["id"], job_id)
+    return _flash_redirect(f"/courses/{course_id}?tab=create", message="Création lancée en arrière-plan. Vous serez averti dès que c'est prêt.")
 
 
-def _run_create(kind: str, course: Dict[str, Any], user_id: int) -> None:
+def _run_create(kind: str, course: Dict[str, Any], user_id: int, job_id: Optional[int] = None) -> None:
+    if job_id:
+        update_background_job(job_id, "running")
     try:
         text = f"{course.get('title', '')}\n\n{course.get('summary_markdown', '')}\n\n{course.get('raw_text', '')}".strip()
         if kind == "guide":
@@ -853,8 +884,13 @@ def _run_create(kind: str, course: Dict[str, Any], user_id: int) -> None:
                 language=course.get("language") or "fr",
                 user_id=user_id,
             )
+        if job_id:
+            labels = {"guide": "Guide visuel", "story": "Album illustré", "simulation": "Simulation"}
+            update_background_job(job_id, "done", f"{labels.get(kind, 'Support')} prêt.")
     except Exception as e:
         TASK_ERRORS[f"{kind}:{course['id']}"] = str(e)
+        if job_id:
+            update_background_job(job_id, "error", str(e))
 
 
 @app.get("/courses/{course_id}/simulation", response_class=HTMLResponse)
@@ -867,6 +903,28 @@ def course_simulation(request: Request, course_id: int):
         return RedirectResponse("/courses", status_code=303)
     html = get_course_animation(course_id) or ""
     return HTMLResponse(html)
+
+
+@app.get("/api/notifications")
+def api_notifications(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"jobs": []}, status_code=401)
+    return JSONResponse({"jobs": get_unnotified_jobs(user["id"])})
+
+
+@app.post("/api/notifications/ack")
+async def api_notifications_ack(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"ok": False}, status_code=401)
+    try:
+        payload = await request.json()
+        ids = [int(x) for x in payload.get("ids", [])][:20]
+    except Exception:
+        ids = []
+    acknowledge_jobs(user["id"], ids)
+    return JSONResponse({"ok": True})
 
 
 @app.get("/progress", response_class=HTMLResponse)
@@ -956,10 +1014,13 @@ async def upload_course(request: Request, background: BackgroundTasks, files: Li
         else:
             duplicates += 1
     if added and get_openrouter_api_key():
+        notify_user_id = target_user_id if target_user_id is not None else user["id"]
         for cid in added:
+            job_url = f"/courses/{cid}"
+            job_id = _new_job(notify_user_id, cid, "prep", "Préparation de votre nouveau cours", job_url)
             PREPARING.add((cid, target_user_id))
             PREP_ATTEMPTED.add((cid, target_user_id))
-            background.add_task(_run_prep, cid, target_user_id)
+            background.add_task(_run_prep, cid, target_user_id, job_id)
     if added:
         return _flash_redirect(f"/courses/{added[0]}?tab=learn", message="Cours ajouté. Préparation automatique lancée." if get_openrouter_api_key() else "Cours ajouté.")
     return _flash_redirect("/upload", error=f"Aucun nouveau cours ({duplicates} doublon(s)).")

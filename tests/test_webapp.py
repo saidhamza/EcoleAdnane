@@ -15,12 +15,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from models.database import (  # noqa: E402
     complete_user_onboarding,
+    create_background_job,
     create_or_get_google_user,
     create_user_session,
     get_chat_history,
     get_latest_quiz,
     get_quiz_stats,
     get_user_by_id,
+    update_background_job,
     get_user_from_session_token,
     save_course,
     save_course_mindmap,
@@ -320,6 +322,21 @@ class WebAppExtendedTests(unittest.TestCase):
         response = _client(self.student_token).get("/page-inconnue")
         self.assertEqual(response.status_code, 404)
         self.assertIn("Page introuvable", response.text)
+
+    def test_background_notifications_are_delivered_and_acknowledged(self):
+        job_id = create_background_job(
+            self.student["id"], self.course_id, "guide", "Guide visuel prêt", f"/courses/{self.course_id}"
+        )
+        update_background_job(job_id, "done", "Le guide est prêt.")
+        client = _client(self.student_token)
+        first = client.get("/api/notifications")
+        self.assertEqual(first.status_code, 200)
+        jobs = first.json()["jobs"]
+        self.assertTrue(any(j["id"] == job_id for j in jobs))
+        ack = client.post("/api/notifications/ack", json={"ids": [job_id]})
+        self.assertEqual(ack.status_code, 200)
+        second = client.get("/api/notifications")
+        self.assertFalse(any(j["id"] == job_id for j in second.json()["jobs"]))
 
     def test_personal_and_global_courses_are_separated(self):
         global_id = save_course(

@@ -42,6 +42,7 @@
   {% if err %}<div class="alert error">{{ err }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
+{% if user %}<div id="toast-stack" class="toast-stack" aria-live="polite"></div>{% endif %}
 <script src="/assets/app.js"></script>
 {% block scripts %}{% endblock %}
 </body>
