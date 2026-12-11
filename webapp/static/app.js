@@ -91,3 +91,19 @@ document.querySelectorAll('[data-concept-search]').forEach((input) => {
   setTimeout(poll, 1200);
   setInterval(poll, 7000);
 })();
+
+(function () {
+  const chat = document.getElementById('sanad-chat');
+  if (chat) window.scrollTo({ top: document.body.scrollHeight, behavior: 'auto' });
+  const form = document.getElementById('sanad-composer');
+  if (!form) return;
+  form.addEventListener('submit', () => {
+    const btn = form.querySelector('button.btn-primary');
+    if (btn) { btn.disabled = true; btn.textContent = 'Sanad réfléchit…'; }
+    const typing = document.createElement('div');
+    typing.className = 'bubble-row assistant';
+    typing.innerHTML = '<div class="chat-avatar">🤖</div><div class="bubble assistant"><div class="bubble-role">Sanad</div><div class="typing-dots"><span></span><span></span><span></span></div></div>';
+    if (chat) chat.appendChild(typing);
+    if (chat) typing.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  });
+})();

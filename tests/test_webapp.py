@@ -177,6 +177,10 @@ class WebAppTests(unittest.TestCase):
              patch("webapp.main.socratic_tutor_response", return_value="Indice : observe la figure."):
             response = _client(token).post(f"/courses/{cid}/tutor", data={"message": "Comment faire ?"})
         self.assertEqual(response.status_code, 303)
+        page = _client(token).get(f"/courses/{cid}?tab=tutor")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Tuteur socratique", page.text)
+        self.assertIn("Mode socratique", page.text)
         history = get_chat_history(cid, user_id=student["id"])
         self.assertEqual(len(history), 2)
         self.assertEqual(history[0]["content"], "Comment faire ?")

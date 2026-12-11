@@ -1550,6 +1550,25 @@ Tes règles d'or pédagogiques :
 (Cette mention valide instantanément cette notion au profit de l'élève dans son Suivi d'Assimilation).
 """
 
+    if language == "ar":
+        system_instruction += (
+            "\n\nأسلوب التفاعل: كن حيوياً ومشجعاً وممتعاً، استخدم إيموجي واحداً كحد أقصى، "
+            "واجعل ردك قصيراً (4 إلى 6 أسطر)، ثم اختم دائماً بسؤال قصير أو مهمة صغيرة تدفع التلميذ للخطوة التالية. "
+            "نوّع العبارات التشجيعية ولا تكرر نفس المقدمة في كل رد."
+        )
+    elif language == "en":
+        system_instruction += (
+            "\n\nInteraction style: be lively, warm and fun, use at most one emoji, keep each reply short "
+            "(4 to 6 lines), and always end with one short guiding question or a tiny next step. "
+            "Vary your encouragement and never repeat the same opening every time."
+        )
+    else:
+        system_instruction += (
+            "\n\nStyle d'interaction : sois vivant, chaleureux et motivant, utilise au maximum un emoji, "
+            "garde une réponse courte (4 à 6 lignes), et termine toujours par une seule question guide ou une mini-action. "
+            "Varie les formulations et ne répète pas la même introduction à chaque réponse."
+        )
+
     # Construire la conversation pour le prompt
     conv_history = ""
     for m in messages[-8:]:  # Garder les 8 derniers échanges

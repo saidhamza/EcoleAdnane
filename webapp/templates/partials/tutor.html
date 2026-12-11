@@ -1,16 +1,62 @@
-<div class="section-head"><div><span class="eyebrow">Tuteur socratique</span><h2>Demander à Sanad</h2></div></div>
-<div class="chat">
-  {% for m in chat %}
-  <div class="bubble {{ m.role }}">
-    <span class="bubble-role">{{ 'Sanad' if m.role=='assistant' else 'Moi' }}</span>
-    <div>{{ m.content|nl2br|safe }}</div>
-    {% if m.role=='assistant' %}<audio class="tts-audio" controls preload="none" src="{{ course_base }}/tts/{{ loop.index0 }}" title="Écouter Sanad"></audio>{% endif %}
+<section class="sanad-hero">
+  <div class="sanad-avatar">🤖</div>
+  <div class="sanad-hero-body">
+    <span class="eyebrow">Tuteur socratique</span>
+    <h2>Salut {{ profile.name }} 👋</h2>
+    <p>Moi, c'est Sanad. On avance ensemble, une question à la fois. Je te donne des indices, jamais la réponse toute faite.</p>
+    <div class="pill-row">
+      <span class="pill">📚 {{ course.subject }}</span>
+      <span class="pill">🧠 Mode socratique</span>
+      <span class="pill">🔊 Réponses audio Microsoft</span>
+    </div>
   </div>
-  {% else %}
-  <div class="empty-card"><p>Posez votre première question : Sanad vous guide sans donner la réponse toute faite.</p></div>
+  <div class="sanad-tip"><span>💡</span><div><strong>Astuce</strong><small>Demande « explique autrement » ou « donne-moi un indice » si tu bloques.</small></div></div>
+</section>
+
+{% if not chat %}
+<div class="chat-empty">
+  <div class="chat-empty-title">Par quoi veux-tu commencer ?</div>
+  <div class="quick-grid">
+    <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Explique-moi ce cours avec un exemple simple et concret."><button class="quick-card" type="submit"><span>💡</span><strong>Un exemple simple</strong><small>Je te montre avec un cas concret.</small></button></form>
+    <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Je n'ai pas compris ce cours. Aide-moi à repérer l'essentiel."><button class="quick-card" type="submit"><span>🧭</span><strong>Je suis perdu</strong><small>On repart du point de départ.</small></button></form>
+    <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Pose-moi une question pour tester ma compréhension."><button class="quick-card" type="submit"><span>🎯</span><strong>Interroge-moi</strong><small>Un petit défi pour vérifier.</small></button></form>
+    <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Donne-moi seulement un indice, sans la réponse."><button class="quick-card" type="submit"><span>🔎</span><strong>Juste un indice</strong><small>Je cherche encore par moi-même.</small></button></form>
+  </div>
+</div>
+{% endif %}
+
+<div class="chat sanad-chat" id="sanad-chat">
+  {% for m in chat %}
+  <div class="bubble-row {{ m.role }}">
+    <div class="chat-avatar">{{ '🤖' if m.role=='assistant' else profile.name[0]|upper }}</div>
+    <div class="bubble {{ m.role }}">
+      <div class="bubble-role">{{ 'Sanad' if m.role=='assistant' else 'Toi' }}</div>
+      <div class="bubble-content">{{ m.content|md|safe if m.role=='assistant' else m.content|nl2br|safe }}</div>
+      {% if m.role=='assistant' %}
+      <div class="bubble-tools">
+        <audio class="tts-audio" controls preload="none" src="{{ course_base }}/tts/{{ loop.index0 }}" title="Écouter Sanad"></audio>
+        <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Reformule cette explication plus simplement, avec un exemple très court."><button type="submit">Simplifier</button></form>
+        <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Donne-moi un autre exemple concret pour comprendre."><button type="submit">Autre exemple</button></form>
+        <form method="post" action="{{ course_base }}/tutor"><input type="hidden" name="message" value="Donne-moi juste un indice, sans révéler la réponse."><button type="submit">Un indice</button></form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
   {% endfor %}
 </div>
-{% if not read_only %}<form class="chat-form" method="post" action="{{ course_base }}/tutor">
-  <textarea name="message" rows="2" placeholder="Écris ta question…" required></textarea>
-  <button class="btn btn-primary" type="submit">Envoyer</button>
-</form>{% endif %}
+
+<form class="sanad-composer" method="post" action="{{ course_base }}/tutor" id="sanad-composer">
+  <div class="composer-top">
+    <span>Écris ta question à Sanad…</span>
+    <div class="quick-inline">
+      <button type="submit" formnovalidate name="message" value="Explique-moi autrement, plus simplement.">Plus simple</button>
+      <button type="submit" formnovalidate name="message" value="Donne-moi un indice sans la réponse.">Un indice</button>
+      <button type="submit" formnovalidate name="message" value="Pose-moi une petite question pour vérifier.">Teste-moi</button>
+    </div>
+  </div>
+  <div class="composer-row">
+    <textarea name="message" rows="2" placeholder="Ta question…" required></textarea>
+    <button class="btn btn-primary" type="submit">Envoyer</button>
+  </div>
+  <small>Sanad t'aide à trouver la réponse, il ne la donne pas directement.</small>
+</form>
