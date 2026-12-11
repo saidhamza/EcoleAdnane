@@ -24,6 +24,7 @@ from models.database import (
     delete_user_account,
     delete_user_session,
     get_chat_history,
+    get_attempted_quiz_levels,
     get_course_animation,
     get_course_by_id,
     get_course_explanatory_guide_pdf,
@@ -55,11 +56,11 @@ from models.database import (
 )
 from services.ai_engine import (
     generate_course_animation_simulation,
-    generate_quiz,
+    normalize_quiz_difficulty,
     socratic_tutor_response,
 )
 from services.config_manager import get_openrouter_api_key, get_openrouter_model
-from services.course_prep import prepare_course_core
+from services.course_prep import prepare_course_core, quiz_has_three_modes
 from services.course_sharing import promote_course_to_global
 from services.downloader import ingest_pdf_bytes
 from services.pdf_parser import ALL_SUBJECTS
@@ -76,6 +77,7 @@ def _subject_options(course: Optional[Dict[str, Any]] = None) -> List[str]:
 from services.explanatory_guide_engine import generate_complete_explanatory_guide
 from services.story_engine import generate_complete_story_and_pdf
 from webapp.presenters import parse_concept_map
+from webapp.learning_plan import build_learning_plan
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -393,7 +395,21 @@ def courses_page(request: Request):
     profile = user
     courses = list_courses(user_id=profile["id"])
     study = get_student_study_overview(profile["id"])
-    return _render(request, "courses.html", user, courses=courses, course_progress=study.get("courses", {}), profile=profile, view_as=None, read_only=False, page="courses")
+    personal_courses = [c for c in courses if c.get("user_id") is not None]
+    global_courses = [c for c in courses if c.get("user_id") is None]
+    return _render(
+        request,
+        "courses.html",
+        user,
+        courses=courses,
+        personal_courses=personal_courses,
+        global_courses=global_courses,
+        course_progress=study.get("courses", {}),
+        profile=profile,
+        view_as=None,
+        read_only=False,
+        page="courses",
+    )
 
 
 @app.get("/admin/student/{student_id}", response_class=HTMLResponse)
@@ -417,7 +433,21 @@ def admin_student_courses(request: Request, student_id: int):
         return _render(request, "error.html", user, status_code=404, title="Élève introuvable", detail="Ce compte élève n'existe pas.")
     courses = list_courses(user_id=student["id"])
     study = get_student_study_overview(student["id"])
-    return _render(request, "courses.html", user, courses=courses, course_progress=study.get("courses", {}), profile=student, view_as=student, read_only=True, page="admin")
+    personal_courses = [c for c in courses if c.get("user_id") is not None]
+    global_courses = [c for c in courses if c.get("user_id") is None]
+    return _render(
+        request,
+        "courses.html",
+        user,
+        courses=courses,
+        personal_courses=personal_courses,
+        global_courses=global_courses,
+        course_progress=study.get("courses", {}),
+        profile=student,
+        view_as=student,
+        read_only=True,
+        page="admin",
+    )
 
 
 @app.get("/courses/{course_id}", response_class=HTMLResponse)
@@ -433,7 +463,11 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
         tab = "learn"
     mindmap = get_course_mindmap(course_id)
     quiz = get_latest_quiz(course_id, user_id=user["id"])
-    needs_core = bool(get_openrouter_api_key()) and (not (course.get("summary_markdown") or "").strip() or not mindmap or not quiz) and bool((course.get("raw_text") or "").strip())
+    needs_core = bool(get_openrouter_api_key()) and (
+        not (course.get("summary_markdown") or "").strip()
+        or not mindmap
+        or not quiz_has_three_modes(quiz)
+    ) and bool((course.get("raw_text") or "").strip())
     prep_owner_id = course.get("user_id")
     prep_key = (course_id, prep_owner_id)
     if needs_core and prep_key not in PREPARING and prep_key not in PREP_ATTEMPTED:
@@ -442,16 +476,51 @@ def course_page(request: Request, course_id: int, background: BackgroundTasks):
         background.add_task(_run_prep, course_id, prep_owner_id)
     preparing = prep_key in PREPARING
     prep_error = TASK_ERRORS.get(f"prep:{course_id}", "") if (needs_core and prep_key not in PREPARING) else ""
+    quiz_levels = ("facile", "moyen", "difficile")
+    quiz_counts = {level: 0 for level in quiz_levels}
+    quiz_questions = []
+    for q in (quiz or {}).get("questions") or []:
+        if not isinstance(q, dict):
+            continue
+        level = normalize_quiz_difficulty(q.get("difficulty")) or "moyen"
+        item = dict(q)
+        item["difficulty"] = level
+        quiz_counts[level] = quiz_counts.get(level, 0) + 1
+        quiz_questions.append(item)
+    selected_level = request.query_params.get("level", "").lower()
+    if selected_level not in quiz_levels:
+        selected_level = ""
+    quiz_view = None
+    if quiz:
+        quiz_view = dict(quiz)
+        quiz_view["questions"] = [q for q in quiz_questions if not selected_level or q["difficulty"] == selected_level]
+    chat_history = get_chat_history(course_id, limit=30, user_id=user["id"])
+    guide_pdf = get_course_explanatory_guide_pdf(course_id)
+    story_pdf = get_course_story_pdf(course_id)
+    animation = get_course_animation(course_id)
+    learning_plan = build_learning_plan(
+        {**course, "mindmap": mindmap},
+        age=user.get("age") or 14,
+        level=user.get("level"),
+        quiz_counts=quiz_counts,
+        attempted_levels=get_attempted_quiz_levels(user["id"], course_id),
+        chat_count=len(chat_history),
+        has_creative=bool(guide_pdf or story_pdf or animation),
+        course_base=f"/courses/{course_id}",
+    )
     context = dict(
         course=course,
         tab=tab,
         mindmap=mindmap,
-        quiz=quiz,
+        quiz=quiz_view,
+        quiz_counts=quiz_counts,
+        selected_level=selected_level,
+        learning_plan=learning_plan,
         mastery=get_student_concept_mastery(user["id"], course_id),
-        chat=get_chat_history(course_id, limit=30, user_id=user["id"]),
-        guide_pdf=get_course_explanatory_guide_pdf(course_id),
-        story_pdf=get_course_story_pdf(course_id),
-        animation=get_course_animation(course_id),
+        chat=chat_history,
+        guide_pdf=guide_pdf,
+        story_pdf=story_pdf,
+        animation=animation,
         preparing=preparing,
         prep_error=prep_error,
         concept_map=parse_concept_map(mindmap or ""),
@@ -481,16 +550,50 @@ def admin_student_course(request: Request, student_id: int, course_id: int):
     if tab not in {"learn", "practice", "create", "tutor", "document"}:
         tab = "learn"
     mindmap = get_course_mindmap(course_id)
+    admin_quiz = get_latest_quiz(course_id, user_id=student["id"])
+    admin_counts = {level: 0 for level in ("facile", "moyen", "difficile")}
+    admin_questions = []
+    for q in (admin_quiz or {}).get("questions") or []:
+        if isinstance(q, dict):
+            level = normalize_quiz_difficulty(q.get("difficulty")) or "moyen"
+            item = dict(q)
+            item["difficulty"] = level
+            admin_counts[level] += 1
+            admin_questions.append(item)
+    admin_level = request.query_params.get("level", "").lower()
+    if admin_level not in ("facile", "moyen", "difficile"):
+        admin_level = ""
+    admin_quiz_view = None
+    if admin_quiz:
+        admin_quiz_view = dict(admin_quiz)
+        admin_quiz_view["questions"] = [q for q in admin_questions if not admin_level or q["difficulty"] == admin_level]
+    admin_chat = get_chat_history(course_id, limit=30, user_id=student["id"])
+    admin_guide = get_course_explanatory_guide_pdf(course_id)
+    admin_story = get_course_story_pdf(course_id)
+    admin_animation = get_course_animation(course_id)
+    admin_plan = build_learning_plan(
+        {**course, "mindmap": mindmap},
+        age=student.get("age") or 14,
+        level=student.get("level"),
+        quiz_counts=admin_counts,
+        attempted_levels=get_attempted_quiz_levels(student["id"], course_id),
+        chat_count=len(admin_chat),
+        has_creative=bool(admin_guide or admin_story or admin_animation),
+        course_base=f"/admin/student/{student_id}/courses/{course_id}",
+    )
     context = dict(
         course=course,
         tab=tab,
         mindmap=mindmap,
-        quiz=get_latest_quiz(course_id, user_id=student["id"]),
+        quiz=admin_quiz_view,
+        quiz_counts=admin_counts,
+        selected_level=admin_level,
+        learning_plan=admin_plan,
         mastery=get_student_concept_mastery(student["id"], course_id),
-        chat=get_chat_history(course_id, limit=30, user_id=student["id"]),
-        guide_pdf=get_course_explanatory_guide_pdf(course_id),
-        story_pdf=get_course_story_pdf(course_id),
-        animation=get_course_animation(course_id),
+        chat=admin_chat,
+        guide_pdf=admin_guide,
+        story_pdf=admin_story,
+        animation=admin_animation,
         preparing=False,
         prep_error="",
         concept_map=parse_concept_map(mindmap or ""),
@@ -607,36 +710,6 @@ def refresh_course(course_id: int, request: Request, background: BackgroundTasks
     return _flash_redirect(f"/courses/{course_id}?tab=learn", message="Préparation relancée.")
 
 
-@app.post("/courses/{course_id}/quiz/generate")
-def generate_quiz_route(course_id: int, request: Request, background: BackgroundTasks):
-    user, redirect = _gate(request)
-    if redirect:
-        return redirect
-    course = get_course_by_id(course_id, user_id=user["id"])
-    if not course:
-        return RedirectResponse("/courses", status_code=303)
-    if not get_openrouter_api_key():
-        return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Le service IA n'est pas configuré.")
-    quiz_owner_id = course.get("user_id")
-    background.add_task(_run_quiz, course_id, quiz_owner_id, course)
-    return _flash_redirect(f"/courses/{course_id}?tab=practice", message="Nouveau quiz partagé en préparation." if quiz_owner_id is None else "Nouveau quiz en préparation.")
-
-
-def _run_quiz(course_id: int, user_id: Optional[int], course: Dict[str, Any]) -> None:
-    try:
-        questions = generate_quiz(
-            raw_text=course.get("raw_text") or "",
-            subject=course.get("subject") or "Général",
-            language=course.get("language") or "fr",
-            num_questions=5,
-            user_id=user_id,
-        )
-        if questions:
-            save_quiz(course_id, questions, user_id=user_id)
-    except Exception as e:
-        TASK_ERRORS[f"quiz:{course_id}"] = str(e)
-
-
 @app.post("/courses/{course_id}/quiz/submit")
 async def submit_quiz(request: Request, course_id: int):
     user, redirect = _gate(request)
@@ -646,9 +719,17 @@ async def submit_quiz(request: Request, course_id: int):
     quiz = get_latest_quiz(course_id, user_id=user["id"])
     if not quiz:
         return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Aucun quiz disponible.")
-    questions = quiz.get("questions") or []
+    selected_level = str(form.get("level", "")).lower()
+    if selected_level not in {"facile", "moyen", "difficile"}:
+        return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Choisissez un niveau de difficulté.")
+    questions = [
+        q for q in quiz.get("questions") or []
+        if (normalize_quiz_difficulty(q.get("difficulty")) or "moyen") == selected_level
+    ]
+    if not questions:
+        return _flash_redirect(f"/courses/{course_id}?tab=practice", error="Aucune question pour ce niveau.")
     score = 0
-    answers: Dict[str, Any] = {}
+    answers: Dict[str, Any] = {"_difficulty": selected_level}
     for idx, q in enumerate(questions):
         selected = form.get(f"q_{idx}")
         answers[str(idx)] = selected
@@ -657,8 +738,19 @@ async def submit_quiz(request: Request, course_id: int):
                 score += 1
         except (TypeError, ValueError):
             pass
-    save_quiz_attempt(course_id, quiz["id"], score, len(questions), answers, user_id=user["id"])
-    return _flash_redirect(f"/courses/{course_id}?tab=practice", message=f"Résultat enregistré : {score}/{len(questions)}.")
+    save_quiz_attempt(
+        course_id,
+        quiz["id"],
+        score,
+        len(questions),
+        answers,
+        user_id=user["id"],
+        allow_duplicate=True,
+    )
+    return _flash_redirect(
+        f"/courses/{course_id}?tab=practice&level={selected_level}",
+        message=f"Résultat niveau {selected_level} : {score}/{len(questions)}.",
+    )
 
 
 async def await_form(request: Request) -> Dict[str, str]:

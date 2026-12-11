@@ -14,11 +14,19 @@ from models.database import (
     save_quiz,
     update_course_summary,
 )
-from services.ai_engine import generate_course_mindmap, generate_quiz, generate_revision_sheet
+from services.ai_engine import generate_course_mindmap, generate_quiz_bank, generate_revision_sheet, normalize_quiz_difficulty
 
 logger = logging.getLogger(__name__)
 
 ProgressCallback = Optional[Callable[[int, int, str], None]]
+
+def quiz_has_three_modes(quiz: Optional[dict]) -> bool:
+    levels = {
+        normalize_quiz_difficulty(q.get("difficulty"))
+        for q in (quiz or {}).get("questions", [])
+        if isinstance(q, dict)
+    }
+    return {"facile", "moyen", "difficile"}.issubset(levels)
 
 
 def prepare_course_core(
@@ -55,7 +63,7 @@ def prepare_course_core(
 
     has_summary = bool((course.get("summary_markdown") or "").strip())
     has_mindmap = bool((get_course_mindmap(course_id) or "").strip())
-    has_quiz = bool(get_latest_quiz(course_id, user_id=user_id))
+    has_quiz = quiz_has_three_modes(get_latest_quiz(course_id, user_id=user_id))
 
     if has_summary and has_mindmap and has_quiz:
         result["skipped"] = True
@@ -115,11 +123,11 @@ def prepare_course_core(
         try:
             if progress_callback:
                 progress_callback(done, total_steps, "Création du quiz d'entraînement…")
-            quiz = generate_quiz(
+            quiz = generate_quiz_bank(
                 raw_text=raw_text,
                 subject=subject,
                 language=language,
-                num_questions=5,
+                questions_per_level=6,
                 user_id=user_id,
             )
             if quiz:

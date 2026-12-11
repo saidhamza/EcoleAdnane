@@ -47,10 +47,14 @@ class CoursePreparationTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_prepares_missing_content_once(self):
-        fake_quiz = [{"question": "Q1", "options": ["A", "B"], "correct_index": 0}]
+        fake_quiz = [
+            {"question": "Q facile", "options": ["A", "B"], "answer_index": 0, "difficulty": "facile"},
+            {"question": "Q moyen", "options": ["A", "B"], "answer_index": 0, "difficulty": "moyen"},
+            {"question": "Q difficile", "options": ["A", "B"], "answer_index": 0, "difficulty": "difficile"},
+        ]
         with patch("services.course_prep.generate_revision_sheet", return_value="## Fiche générée"), \
              patch("services.course_prep.generate_course_mindmap", return_value="# Carte générée"), \
-             patch("services.course_prep.generate_quiz", return_value=fake_quiz):
+             patch("services.course_prep.generate_quiz_bank", return_value=fake_quiz):
             result = prepare_course_core(self.course_id, self.student["id"])
             self.assertEqual(result["errors"], [])
             self.assertTrue(result["summary"])
@@ -78,7 +82,7 @@ class CoursePreparationTests(unittest.TestCase):
         )
         with patch("services.course_prep.generate_revision_sheet", return_value="## Fiche globale"), \
              patch("services.course_prep.generate_course_mindmap", return_value="# Carte globale"), \
-             patch("services.course_prep.generate_quiz", return_value=[{"question": "Q"}]):
+             patch("services.course_prep.generate_quiz_bank", return_value=[{"question": "Q"}]):
             result = prepare_course_core(global_course, None)
         self.assertTrue(result["summary"])
         course = get_course_by_id(global_course)
@@ -87,7 +91,7 @@ class CoursePreparationTests(unittest.TestCase):
     def test_prep_does_not_fail_whole_course_when_one_step_fails(self):
         with patch("services.course_prep.generate_revision_sheet", return_value="## Fiche"), \
              patch("services.course_prep.generate_course_mindmap", side_effect=RuntimeError("boom")), \
-             patch("services.course_prep.generate_quiz", return_value=[{"question": "Q1"}]):
+             patch("services.course_prep.generate_quiz_bank", return_value=[{"question": "Q1"}]):
             result = prepare_course_core(self.course_id, self.student["id"])
             self.assertTrue(result["summary"])
             self.assertFalse(result["mindmap"])

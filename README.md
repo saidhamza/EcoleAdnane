@@ -30,6 +30,8 @@ Application web directe propulsée par **FastAPI**, **Jinja/HTML/CSS**, **SQLite
   - Cinq onglets maximum par cours : Apprendre, S'entraîner, Créer, Sanad, Document.
   - Le cours original est consultable sur le site (PDF + texte extrait).
   - Carte des notions interactive sous forme de fiches classées par thème, avec recherche.
+  - Plan d'apprentissage personnalisé selon l'âge : fiche, notions, quiz par niveau, Sanad et support créatif.
+  - Quiz préparé une seule fois avec trois niveaux (facile, moyen, difficile), sans bouton de régénération.
   - L'administrateur peut ouvrir l'espace d'un élève en lecture seule.
   - Depuis ce cours, l'admin peut le rendre global : PDF, fiche, carte, quiz et supports sont alors partagés.
 - **Inscriptions contrôlées :**

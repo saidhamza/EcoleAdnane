@@ -167,6 +167,19 @@ class OpenRouterAndSimulationsTests(unittest.TestCase):
             self.assertEqual(html, expected_html)
             self.assertTrue(mock_call_or.called)
 
+    def test_quiz_bank_generates_three_difficulties(self):
+        from services.ai_engine import generate_quiz_bank
+        fake = [
+            {"question": "Q", "options": ["A", "B"], "answer_index": 0, "difficulty": "Easy"}
+        ]
+        with patch("services.ai_engine.generate_quiz", return_value=fake) as mocked:
+            questions = generate_quiz_bank("Texte", "Maths", "fr", questions_per_level=3, user_id=self.student["id"])
+        self.assertEqual(mocked.call_count, 3)
+        forced = [call.kwargs.get("force_difficulty") for call in mocked.call_args_list]
+        self.assertEqual(forced, ["facile", "moyen", "difficile"])
+        self.assertEqual({q["difficulty"] for q in questions}, {"facile", "moyen", "difficile"})
+        self.assertEqual(len(questions), 3)
+
     @patch("services.ai_engine.call_openrouter_chat_completion")
     def test_call_llm_uses_server_openrouter_key(self, mock_call_or):
         student_id = self.student["id"]

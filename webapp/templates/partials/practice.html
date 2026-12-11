@@ -1,9 +1,27 @@
 <div class="section-head">
   <div><span class="eyebrow">Entraînement</span><h2>Quiz du cours</h2></div>
-  {% if not read_only %}<form method="post" action="{{ course_base }}/quiz/generate"><button class="btn btn-secondary" type="submit">🔄 Nouveau quiz</button></form>{% endif %}
 </div>
-{% if quiz and quiz.questions %}
+{% if quiz and not selected_level %}
+<p class="muted">Choisissez votre niveau. Les questions sont déjà générées et partagées : aucun nouvel appel IA n'est nécessaire.</p>
+<div class="quiz-mode-grid">
+  <a class="quiz-mode-card easy {{ 'disabled' if not quiz_counts['facile'] }}" href="{{ course_base }}?tab=practice&level=facile">
+    <span>🌱</span><h3>Facile</h3><p>{{ quiz_counts['facile'] }} question(s)</p>
+  </a>
+  <a class="quiz-mode-card medium {{ 'disabled' if not quiz_counts['moyen'] }}" href="{{ course_base }}?tab=practice&level=moyen">
+    <span>⚡</span><h3>Moyen</h3><p>{{ quiz_counts['moyen'] }} question(s)</p>
+  </a>
+  <a class="quiz-mode-card hard {{ 'disabled' if not quiz_counts['difficile'] }}" href="{{ course_base }}?tab=practice&level=difficile">
+    <span>🔥</span><h3>Difficile</h3><p>{{ quiz_counts['difficile'] }} question(s)</p>
+  </a>
+</div>
+{% elif quiz and selected_level %}
+<div class="quiz-level-head">
+  <a class="link" href="{{ course_base }}?tab=practice">← Changer de niveau</a>
+  <span class="badge">Mode {{ selected_level }}</span>
+</div>
+{% if quiz.questions %}
 <form method="post" action="{{ course_base }}/quiz/submit" class="quiz-list">
+  <input type="hidden" name="level" value="{{ selected_level }}">
   {% for q in quiz.questions %}
   <fieldset class="quiz-card">
     <legend><span class="quiz-num">{{ loop.index }}</span> {{ q.question }}</legend>
@@ -15,8 +33,11 @@
   {% endfor %}
   {% if not read_only %}<button class="btn btn-primary btn-wide" type="submit">Valider mes réponses</button>{% endif %}
 </form>
+{% else %}
+<div class="empty-card"><p>Aucune question disponible pour ce niveau.</p></div>
+{% endif %}
 {% elif preparing %}
 <div class="empty-card"><div class="spinner"></div><p>Le quiz est en préparation…</p></div>
 {% else %}
-<div class="empty-card"><h3>Pas encore de quiz</h3><p>Utilisez « Nouveau quiz » pour en générer un.</p></div>
+<div class="empty-card"><h3>Quiz en préparation</h3><p>Les questions seront générées une seule fois puis réutilisées.</p></div>
 {% endif %}

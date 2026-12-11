@@ -1,23 +1,39 @@
 {% extends "base.html" %}
 {% block title %}Mes cours{% endblock %}
 {% block content %}
+{% macro course_card(c) %}
+{% set p = course_progress.get(c.id, {}) %}
+<a class="course-card" href="{{ '/admin/student/' ~ view_as.id ~ '/courses/' ~ c.id if view_as else '/courses/' ~ c.id }}">
+  <div class="course-top">
+    <span class="badge">{{ c.subject }}</span>
+    <span class="lang">{{ c.language|upper }}{% if not c.user_id %} · 🌍{% endif %}</span>
+  </div>
+  <h3>{{ c.title }}</h3>
+  <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
+  <div class="progress"><span style="width: {{ p.best or 0 }}%"></span></div>
+</a>
+{% endmacro %}
 <div class="section-head">
   <div><span class="eyebrow">Bibliothèque</span><h1>Mes cours</h1></div>
   {% if not view_as %}<a class="btn btn-primary" href="/upload">➕ Ajouter un cours</a>{% endif %}
 </div>
-{% if courses %}
+
+{% if personal_courses %}
+<h2 class="section-title">📚 Mes cours personnels <span class="count-pill">{{ personal_courses|length }}</span></h2>
 <div class="course-grid">
-  {% for c in courses %}
-  {% set p = course_progress.get(c.id, {}) %}
-  <a class="course-card" href="{{ '/admin/student/' ~ view_as.id ~ '/courses/' ~ c.id if view_as else '/courses/' ~ c.id }}">
-    <div class="course-top"><span class="badge">{{ c.subject }}</span><span class="lang">{{ c.language|upper }}</span></div>
-    <h3>{{ c.title }}</h3>
-    <p class="muted">{{ '✅ Maîtrisé' if (p.best or 0) >= 70 else ('📈 En cours' if p else '🆕 À commencer') }} · {{ p.best or 0 }}%</p>
-    <div class="progress"><span style="width: {{ p.best or 0 }}%"></span></div>
-  </a>
-  {% endfor %}
+  {% for c in personal_courses %}{{ course_card(c) }}{% endfor %}
 </div>
 {% else %}
-<div class="empty-card"><h3>Aucun cours</h3><p>Ajoutez un PDF pour démarrer.</p>{% if not view_as %}<a class="btn btn-primary" href="/upload">Ajouter un cours</a>{% endif %}</div>
+<div class="empty-card compact"><p>Vous n'avez pas encore de cours personnel.</p>{% if not view_as %}<a class="btn btn-primary" href="/upload">Ajouter mon premier cours</a>{% endif %}</div>
+{% endif %}
+
+<h2 class="section-title">🌍 Cours globaux de l'établissement <span class="count-pill">{{ global_courses|length }}</span></h2>
+<p class="muted section-note">Cours partagés par l'administrateur. Leur fiche, carte des notions et quiz sont préparés une seule fois pour tous.</p>
+{% if global_courses %}
+<div class="course-grid">
+  {% for c in global_courses %}{{ course_card(c) }}{% endfor %}
+</div>
+{% else %}
+<div class="empty-card compact"><p>Aucun cours global disponible pour le moment.</p></div>
 {% endif %}
 {% endblock %}

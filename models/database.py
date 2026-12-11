@@ -55,6 +55,7 @@ __all__ = [
     "has_user_completed_quiz",
     "save_quiz_attempt",
     "get_quiz_stats",
+    "get_attempted_quiz_levels",
     "add_chat_message",
     "get_chat_history",
     "clear_chat_history",
@@ -2380,6 +2381,28 @@ def save_quiz_attempt(
             return cur.lastrowid
     finally:
         conn.close()
+
+
+def get_attempted_quiz_levels(user_id: int, course_id: int) -> List[str]:
+    """Retourne les niveaux de quiz déjà tentés par l'élève pour un cours."""
+    conn = get_connection()
+    levels: List[str] = []
+    try:
+        rows = conn.execute(
+            "SELECT answers_json FROM quiz_attempts WHERE user_id = ? AND course_id = ?",
+            (user_id, course_id),
+        ).fetchall()
+        for row in rows:
+            try:
+                answers = json.loads(row["answers_json"] or "{}")
+            except Exception:
+                continue
+            level = str(answers.get("_difficulty") or "").strip().lower()
+            if level in ("facile", "moyen", "difficile") and level not in levels:
+                levels.append(level)
+    finally:
+        conn.close()
+    return levels
 
 
 def get_quiz_stats(user_id: Optional[int] = None) -> Dict[str, Any]:

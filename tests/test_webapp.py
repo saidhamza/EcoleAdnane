@@ -122,6 +122,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(workspace.status_code, 200)
         self.assertIn("Apprendre", workspace.text)
         self.assertIn("S'entraîner", workspace.text)
+        self.assertIn("Mon parcours personnalisé", workspace.text)
         self.assertIn("Document", workspace.text)
 
     def test_quiz_submission_is_saved(self):
@@ -137,11 +138,11 @@ class WebAppTests(unittest.TestCase):
             user_id=student["id"],
         )
         questions = [
-            {"question": "Question 1 ?", "options": ["A", "B"], "answer_index": 1},
-            {"question": "Question 2 ?", "options": ["A", "B"], "answer_index": 0},
+            {"question": "Question 1 ?", "options": ["A", "B"], "answer_index": 1, "difficulty": "moyen"},
+            {"question": "Question 2 ?", "options": ["A", "B"], "answer_index": 0, "difficulty": "moyen"},
         ]
         save_quiz(cid, questions, user_id=student["id"])
-        response = _client(token).post(f"/courses/{cid}/quiz/submit", data={"q_0": "1", "q_1": "1"})
+        response = _client(token).post(f"/courses/{cid}/quiz/submit", data={"q_0": "1", "q_1": "1", "level": "moyen"})
         self.assertEqual(response.status_code, 303)
         stats = get_quiz_stats(user_id=student["id"])
         self.assertEqual(stats["total_attempts"], 1)
@@ -284,15 +285,26 @@ class WebAppExtendedTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertIn("tab=create", response.headers["location"])
 
-    def test_quiz_generation_queues_and_saves(self):
-        from unittest.mock import patch
-
-        questions = [{"question": "Q ?", "options": ["A", "B"], "answer_index": 0}]
-        with patch("webapp.main.get_openrouter_api_key", return_value="sk-or-test"), \
-             patch("webapp.main.generate_quiz", return_value=questions):
-            response = _client(self.student_token).post(f"/courses/{self.course_id}/quiz/generate")
-        self.assertEqual(response.status_code, 303)
-        self.assertIsNotNone(get_latest_quiz(self.course_id, user_id=self.student["id"]))
+    def test_quiz_mode_chooser_and_filter(self):
+        save_quiz(
+            self.course_id,
+            [
+                {"question": "Facile ?", "options": ["A", "B"], "answer_index": 0, "difficulty": "facile"},
+                {"question": "Moyen ?", "options": ["A", "B"], "answer_index": 0, "difficulty": "moyen"},
+                {"question": "Difficile ?", "options": ["A", "B"], "answer_index": 0, "difficulty": "difficile"},
+            ],
+            user_id=self.student["id"],
+        )
+        client = _client(self.student_token)
+        chooser = client.get(f"/courses/{self.course_id}?tab=practice")
+        self.assertEqual(chooser.status_code, 200)
+        self.assertIn("Facile", chooser.text)
+        self.assertIn("Moyen", chooser.text)
+        self.assertIn("Difficile", chooser.text)
+        self.assertNotIn("Nouveau quiz", chooser.text)
+        easy = client.get(f"/courses/{self.course_id}?tab=practice&level=facile")
+        self.assertIn("Facile ?", easy.text)
+        self.assertNotIn("Difficile ?", easy.text)
 
     def test_logout_invalidates_session(self):
         student, token = (lambda u: (u, create_user_session(u["id"])))(self.student)
@@ -305,6 +317,32 @@ class WebAppExtendedTests(unittest.TestCase):
         response = _client(self.student_token).get("/page-inconnue")
         self.assertEqual(response.status_code, 404)
         self.assertIn("Page introuvable", response.text)
+
+    def test_personal_and_global_courses_are_separated(self):
+        global_id = save_course(
+            title="Cours global test",
+            subject="SVT",
+            language="fr",
+            file_path="/tmp/global_web.pdf",
+            file_hash="webapp_global_hash",
+            file_name="global.pdf",
+            raw_text="Contenu global",
+            user_id=None,
+        )
+        client = _client(self.student_token)
+        page = client.get("/courses")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Mes cours personnels", page.text)
+        self.assertIn("Cours globaux de l'établissement", page.text)
+        self.assertIn("Nouveau titre", page.text)
+        self.assertIn("Cours global test", page.text)
+        # Le cours global est visible pour un autre élève aussi.
+        other = create_or_get_google_user("web_global_other@ecole.test", "Autre Global")
+        complete_user_onboarding(other["id"], "Autre Global", 14, "3AC")
+        set_user_approved_status(other["id"], True, requesting_admin_id=self.admin["id"])
+        other_token = create_user_session(other["id"])
+        other_page = _client(other_token).get(f"/courses/{global_id}")
+        self.assertEqual(other_page.status_code, 200)
 
     def test_admin_can_view_student_workspace_read_only(self):
         save_course_mindmap(

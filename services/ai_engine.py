@@ -78,6 +78,7 @@ def call_llm(
     temperature: float = 0.4,
     user_id: Optional[int] = None,
     api_key: Optional[str] = None,
+    max_tokens: Optional[int] = None,
 ) -> str:
     """
     Exécute un appel au LLM avec la clé OpenRouter unique définie côté serveur.
@@ -105,6 +106,7 @@ def call_llm(
                 api_key=openrouter_key,
                 temperature=temperature,
                 json_mode=json_mode,
+                max_tokens=max_tokens or 4000,
             )
         except Exception as e_or:
             logger.warning(f"Erreur appel OpenRouter dans call_llm : {redact_secrets(e_or)}")
@@ -137,11 +139,14 @@ def call_llm(
                 api_key=gemini_key,
                 http_options=types.HttpOptions(timeout=30000),
             )
-            config = types.GenerateContentConfig(
+            config_kwargs = dict(
                 temperature=temperature,
                 system_instruction=system_instruction,
                 response_mime_type="application/json" if json_mode else "text/plain",
             )
+            if max_tokens:
+                config_kwargs["max_output_tokens"] = max_tokens
+            config = types.GenerateContentConfig(**config_kwargs)
 
             for model_name in unique_candidates:
                 try:
@@ -178,6 +183,8 @@ def call_llm(
             }
             if json_mode:
                 kwargs["response_format"] = {"type": "json_object"}
+            if max_tokens:
+                kwargs["max_tokens"] = max_tokens
 
             resp = client.chat.completions.create(**kwargs)
             content = resp.choices[0].message.content
@@ -1106,6 +1113,8 @@ def generate_quiz(
     num_questions: int = 5,
     user_id: Optional[int] = None,
     age: Optional[int] = None,
+    balanced: bool = False,
+    force_difficulty: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Génère un quiz interactif au format JSON strict adapté à l'âge de l'élève.
@@ -1270,7 +1279,31 @@ Renvoie UNIQUEMENT un tableau JSON valide contenant cette structure exacte :
 ]
 """
 
-    raw_res = call_llm(user_prompt, system_instruction=sys_prompt, json_mode=True, temperature=0.3, user_id=user_id)
+    if force_difficulty:
+        labels = {"facile": ("سهل", "Easy", "Facile"), "moyen": ("متوسط", "Medium", "Moyen"), "difficile": ("متقدم", "Advanced", "Difficile")}
+        ar_label, en_label, fr_label = labels.get(force_difficulty, ("متوسط", "Medium", "Moyen"))
+        if language == "ar":
+            user_prompt += f"\nاجعل كل الأسئلة من المستوى {ar_label} فقط، واكتب difficulty بالقيمة {ar_label}."
+        elif language == "en":
+            user_prompt += f"\nAll questions must be at the {en_label} level only; set difficulty to {en_label}."
+        else:
+            user_prompt += f"\nToutes les questions doivent être uniquement de niveau {fr_label} ; renseigne difficulty avec {fr_label}."
+    elif balanced:
+        if language == "ar":
+            user_prompt += "\nوزّع الأسئلة بالتساوي على ثلاثة مستويات: سهل، متوسط، متقدم، مع ذكر المستوى في الحقل difficulty."
+        elif language == "en":
+            user_prompt += "\nDistribute the questions evenly across exactly three difficulty levels: Easy, Medium, Advanced, and set the difficulty field accordingly."
+        else:
+            user_prompt += "\nRépartis les questions équitablement entre exactement trois niveaux : Facile, Moyen, Difficile, et renseigne le champ difficulty en conséquence."
+
+    raw_res = call_llm(
+        user_prompt,
+        system_instruction=sys_prompt,
+        json_mode=True,
+        temperature=0.3,
+        user_id=user_id,
+        max_tokens=12000 if balanced else 5000,
+    )
     cleaned = clean_json_output(raw_res)
 
     try:
@@ -1329,6 +1362,50 @@ Renvoie UNIQUEMENT un tableau JSON valide contenant cette structure exacte :
             "trap_alert": "Prenez le temps d'analyser chaque terme avant de répondre.",
             "difficulty": "Facile"
         }]
+
+
+def normalize_quiz_difficulty(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if any(token in text for token in ("diffic", "avanc", "advanced", "hard", "متقدم", "صعب")):
+        return "difficile"
+    if any(token in text for token in ("moyen", "medium", "interm", "متوسط")):
+        return "moyen"
+    if any(token in text for token in ("facile", "easy", "سهل", "بسيط")):
+        return "facile"
+    return ""
+
+
+def generate_quiz_bank(
+    raw_text: str,
+    subject: str,
+    language: str,
+    questions_per_level: int = 6,
+    user_id: Optional[int] = None,
+    age: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Génère un seul appel IA contenant une banque de questions répartie
+    entre trois niveaux : facile, moyen, difficile.
+    """
+    per_level = max(3, min(10, int(questions_per_level or 6)))
+    normalized: List[Dict[str, Any]] = []
+    # Trois appels courts et fiables plutôt qu'un JSON géant qui peut être tronqué.
+    for level in ("facile", "moyen", "difficile"):
+        questions = generate_quiz(
+            raw_text=raw_text,
+            subject=subject,
+            language=language,
+            num_questions=per_level,
+            user_id=user_id,
+            age=age,
+            force_difficulty=level,
+        )
+        for q in questions or []:
+            if isinstance(q, dict):
+                item = dict(q)
+                item["difficulty"] = level
+                normalized.append(item)
+    return normalized
 
 
 # ---------------------------------------------------------------------------

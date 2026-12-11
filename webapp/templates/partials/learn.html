@@ -1,3 +1,29 @@
+{% if learning_plan %}
+<section class="learning-plan">
+  <div class="plan-head">
+    <div>
+      <span class="eyebrow">Mon parcours personnalisé</span>
+      <h2>{{ 'Terminer ma formation' if learning_plan.done < learning_plan.total else 'Parcours terminé 🎉' }}</h2>
+      <p class="muted">{{ learning_plan.done }}/{{ learning_plan.total }} étapes terminées · adapté à ton âge et à ton niveau.</p>
+    </div>
+    <div class="plan-score">{{ learning_plan.progress }}%</div>
+  </div>
+  <div class="progress big"><span style="width: {{ learning_plan.progress }}%"></span></div>
+  <ol class="plan-steps">
+    {% for step in learning_plan.steps %}
+    <li class="plan-step {{ 'done' if step.done else ('current' if learning_plan.next_step and step.key == learning_plan.next_step.key else '') }}">
+      <span class="plan-dot">{{ '✓' if step.done else loop.index }}</span>
+      <div class="plan-step-body">
+        <strong>{{ step.icon }} {{ step.title }}</strong>
+        <small>{{ step.detail }}</small>
+      </div>
+      {% if not step.done %}<a class="btn btn-small {{ 'btn-primary' if learning_plan.next_step and step.key == learning_plan.next_step.key else 'btn-secondary' }}" href="{{ step.url }}">Commencer</a>
+      {% else %}<span class="plan-done-label">Terminé</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
 {% if course.summary_markdown %}
 <article class="prose {{ 'rtl' if course.language == 'ar' }}" dir="{{ 'rtl' if course.language == 'ar' else 'ltr' }}">
   {{ course.summary_markdown|md|safe }}
