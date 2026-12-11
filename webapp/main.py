@@ -50,6 +50,7 @@ from models.database import (
     resolve_course_file_path,
     save_quiz,
     recover_interrupted_jobs,
+    save_course_animation,
     save_quiz_attempt,
     set_user_approved_status,
     set_user_blocked_status,
@@ -877,13 +878,16 @@ def _run_create(kind: str, course: Dict[str, Any], user_id: int, job_id: Optiona
                 user_id=user_id,
             )
         else:
-            generate_course_animation_simulation(
+            simulation_html = generate_course_animation_simulation(
                 course_text=text,
                 subject=course.get("subject") or "Général",
                 course_title=course.get("title") or "Cours",
                 language=course.get("language") or "fr",
                 user_id=user_id,
             )
+            if not simulation_html or len(simulation_html) < 100:
+                raise RuntimeError("La simulation générée est vide.")
+            save_course_animation(course["id"], simulation_html)
         if job_id:
             labels = {"guide": "Guide visuel", "story": "Album illustré", "simulation": "Simulation"}
             update_background_job(job_id, "done", f"{labels.get(kind, 'Support')} prêt.")

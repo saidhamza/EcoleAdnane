@@ -19,6 +19,7 @@ from models.database import (  # noqa: E402
     create_or_get_google_user,
     create_user_session,
     get_chat_history,
+    get_course_animation,
     get_latest_quiz,
     get_quiz_stats,
     get_user_by_id,
@@ -289,6 +290,18 @@ class WebAppExtendedTests(unittest.TestCase):
             response = client.post(f"/courses/{self.course_id}/create/guide")
         self.assertEqual(response.status_code, 303)
         self.assertIn("tab=create", response.headers["location"])
+
+    def test_create_simulation_is_persisted_and_notified(self):
+        from unittest.mock import patch
+
+        html = "<!DOCTYPE html><html><body>" + ("<p>Simulation</p>" * 20) + "</body></html>"
+        with patch("webapp.main.get_openrouter_api_key", return_value="sk-or-test"), \
+             patch("webapp.main.generate_course_animation_simulation", return_value=html):
+            response = _client(self.student_token).post(f"/courses/{self.course_id}/create/simulation")
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("Simulation", get_course_animation(self.course_id) or "")
+        jobs = _client(self.student_token).get("/api/notifications").json()["jobs"]
+        self.assertTrue(any(j["kind"] == "simulation" and j["status"] == "done" for j in jobs))
 
     def test_quiz_mode_chooser_and_filter(self):
         save_quiz(
