@@ -17,6 +17,7 @@ LABELS = {
         "click": "اِنْقُرْ عَلَى الْبِطَاقَةِ لِكَشْفِ الشَّرْح",
         "quiz": "اِخْتَبِرْ نَفْسَك",
         "choices": "مَاذَا لَوْ…؟",
+        "launch": "تَشْغِيلُ الْمُحَاكَاة",
         "correct": "أَحْسَنْت! إِجَابَةٌ صَحِيحَة",
         "wrong": "حَاوِلْ مَرَّةً أُخْرَى",
         "score": "النَّتِيجَة",
@@ -33,6 +34,7 @@ LABELS = {
         "click": "Tap a card to reveal the explanation",
         "quiz": "Test yourself",
         "choices": "What if…?",
+        "launch": "Launch simulation",
         "correct": "Correct!",
         "wrong": "Not quite, try again",
         "score": "Score",
@@ -49,6 +51,7 @@ LABELS = {
         "click": "Clique sur une carte pour révéler l'explication",
         "quiz": "Teste-toi",
         "choices": "Et si… ?",
+        "launch": "Lancer la simulation",
         "correct": "Bonne réponse !",
         "wrong": "Pas encore, réessaie",
         "score": "Score",
@@ -198,6 +201,9 @@ def build_safe_simulation(
             slides.append({"kind": "concept", "title": section["title"], "cards": section["items"][:5]})
         if questions:
             slides.append({"kind": "quiz", "title": labels["quiz"], "questions": questions})
+    if ai_spec:
+        priority = {"intro": 0, "simulator": 1, "step": 2, "choice": 3, "quiz": 4}
+        slides.sort(key=lambda s: priority.get(s.get("kind"), 9))
     slides_json = json.dumps(slides, ensure_ascii=False).replace("</", "<\\/")
     labels_json = json.dumps(labels, ensure_ascii=False)
     payload = f'<script type="application/json" id="sim-data">{slides_json}</script>\n<script>const SIM_LABELS={labels_json};</script>'
@@ -357,7 +363,8 @@ h1 {{ margin:10px 0 6px; font-size:clamp(24px,4vw,38px); line-height:1.2; }}
     stage.appendChild(wrap);
     progress.style.width = Math.round(((index + 1) / slides.length) * 100) + '%';
     prev.disabled = index === 0;
-    next.textContent = index === slides.length - 1 ? SIM_LABELS.restart : (index === 0 ? SIM_LABELS.start : SIM_LABELS.next);
+    const nextSlide = slides[index + 1];
+    next.textContent = index === slides.length - 1 ? SIM_LABELS.restart : (nextSlide && nextSlide.kind === 'simulator' ? SIM_LABELS.launch : (index === 0 ? SIM_LABELS.start : SIM_LABELS.next));
   }}
   function cardEl(c) {{
     const el = document.createElement('button'); el.type = 'button'; el.className = 'flip';

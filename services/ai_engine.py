@@ -4,8 +4,10 @@ Couche d'abstraction unifiée supportant Google Gemini (priorité Free Tier) et 
 Garantit la stricte parité linguistique (Arabe / Français) et la pédagogie socratique pour 3AC.
 """
 
+import base64
 import json
 import logging
+import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -1613,13 +1615,54 @@ def transcribe_audio_with_ai(
 
     gemini_key = api_key or get_gemini_api_key()
     openai_key = get_openai_api_key()
+    openrouter_key = get_openrouter_api_key()
 
-    if not gemini_key and not openai_key:
+    if not gemini_key and not openai_key and not openrouter_key:
         raise ValueError(
-            "La transcription vocale n'est pas configurée côté serveur. L'administrateur doit définir GEMINI_API_KEY ou OPENAI_API_KEY."
+            "La transcription vocale n'est pas configurée côté serveur."
         )
 
-    # 1. Google Gemini
+    # 1. OpenRouter audio (clé serveur unique)
+    if openrouter_key:
+        try:
+            mime = (mime_type or "audio/webm").lower()
+            if "wav" in mime:
+                audio_format = "wav"
+            elif "ogg" in mime:
+                audio_format = "ogg"
+            elif "mp3" in mime or "mpeg" in mime:
+                audio_format = "mp3"
+            elif "m4a" in mime or "mp4" in mime:
+                audio_format = "m4a"
+            else:
+                audio_format = "webm"
+            prompt = (
+                "Transcris fidèlement et mot à mot cet enregistrement vocal de l'élève. "
+                "Retourne UNIQUEMENT la transcription brute, sans guillemets, sans politesses, sans commentaires. "
+                "Si la parole est en arabe, écris-la en arabe avec tashkeel."
+            )
+            raw = call_openrouter_chat_completion(
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "input_audio", "input_audio": {
+                            "data": base64.b64encode(audio_bytes).decode("ascii"),
+                            "format": audio_format,
+                        }},
+                    ],
+                }],
+                model=os.getenv("OPENROUTER_AUDIO_MODEL", "google/gemini-3.5-flash-lite"),
+                api_key=openrouter_key,
+                temperature=0.1,
+                max_tokens=1200,
+            )
+            if raw and raw.strip():
+                return raw.strip().strip('"').strip("'")
+        except Exception as e_or:
+            logger.warning("Transcription OpenRouter indisponible : %s", e_or)
+
+    # 2. Google Gemini
     if gemini_key:
         try:
             from google import genai
@@ -1653,7 +1696,7 @@ def transcribe_audio_with_ai(
         except Exception as e_genai:
             logger.warning(f"Erreur transcription google-genai : {e_genai}")
 
-    # 2. Fallback OpenAI Whisper
+    # 3. Fallback OpenAI Whisper
     if openai_key:
         try:
             from io import BytesIO
