@@ -67,7 +67,6 @@ from models.database import (
 from services.ai_engine import (
     normalize_quiz_difficulty,
     socratic_tutor_response,
-    transcribe_audio_with_ai,
 )
 from services.config_manager import get_openrouter_api_key, get_openrouter_model
 from services.course_prep import prepare_course_core, quiz_has_three_modes
@@ -852,29 +851,6 @@ async def tutor_message(request: Request, course_id: int):
         return _flash_redirect(f"/courses/{course_id}?tab=tutor")
     except Exception as e:
         return _flash_redirect(f"/courses/{course_id}?tab=tutor", error=f"Sanad n'a pas pu répondre : {e}")
-
-
-@app.post("/courses/{course_id}/tutor/audio")
-async def tutor_audio(request: Request, course_id: int, audio: UploadFile = File(...)):
-    user, redirect = _gate(request)
-    if redirect:
-        return redirect
-    course = get_course_by_id(course_id, user_id=user["id"])
-    if not course:
-        return JSONResponse({"error": "Cours introuvable."}, status_code=404)
-    data = await audio.read()
-    if len(data) < 100:
-        return JSONResponse({"error": "Enregistrement trop court."}, status_code=400)
-    try:
-        transcript = transcribe_audio_with_ai(
-            data,
-            mime_type=audio.content_type or "audio/webm",
-            language=course.get("language") or "fr",
-            user_id=user["id"],
-        )
-    except Exception as e:
-        return JSONResponse({"error": "Transcription indisponible côté serveur."}, status_code=503)
-    return JSONResponse({"transcript": (transcript or "").strip()})
 
 
 @app.get("/courses/{course_id}/pdf")

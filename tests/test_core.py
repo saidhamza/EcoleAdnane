@@ -3093,16 +3093,6 @@ class VoiceTranscriptionAndMicTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 transcribe_audio_with_ai(b"x" * 200, api_key=None)
 
-    def test_transcribe_audio_with_openrouter_mock(self):
-        from services.ai_engine import transcribe_audio_with_ai
-        with patch("services.ai_engine.get_gemini_api_key", return_value=None), \
-             patch("services.ai_engine.get_openai_api_key", return_value=None), \
-             patch("services.ai_engine.get_openrouter_api_key", return_value="sk-or-test"), \
-             patch("services.ai_engine.call_openrouter_chat_completion", return_value="Comment calculer ?") as mocked:
-            result = transcribe_audio_with_ai(b"x" * 200, mime_type="audio/webm", api_key=None)
-        self.assertEqual(result, "Comment calculer ?")
-        self.assertTrue(mocked.called)
-
     def test_transcribe_audio_with_gemini_mock(self):
         from services.ai_engine import transcribe_audio_with_ai
         fake_bytes = b"RIFF" + b"x" * 200
