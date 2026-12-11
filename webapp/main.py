@@ -65,7 +65,6 @@ from models.database import (
     update_user_name,
 )
 from services.ai_engine import (
-    generate_course_animation_simulation,
     normalize_quiz_difficulty,
     socratic_tutor_response,
 )
@@ -86,6 +85,7 @@ def _subject_options(course: Optional[Dict[str, Any]] = None) -> List[str]:
     return list(dict.fromkeys([current, *COURSE_SUBJECT_OPTIONS])) if current else COURSE_SUBJECT_OPTIONS
 from services.explanatory_guide_engine import generate_complete_explanatory_guide
 from services.story_engine import generate_complete_story_and_pdf
+from services.simulation_engine import build_safe_simulation
 from services.voice_manager import get_server_tts_audio_base64
 from webapp.presenters import parse_concept_map
 from webapp.learning_plan import build_learning_plan
@@ -867,7 +867,7 @@ def create_asset(request: Request, course_id: int, kind: str, background: Backgr
         return RedirectResponse("/courses", status_code=303)
     if kind not in {"guide", "story", "simulation"}:
         return RedirectResponse(f"/courses/{course_id}?tab=create", status_code=303)
-    if not get_openrouter_api_key():
+    if kind != "simulation" and not get_openrouter_api_key():
         return _flash_redirect(f"/courses/{course_id}?tab=create", error="Le service IA n'est pas configuré.")
     labels = {"guide": "Guide visuel", "story": "Album illustré", "simulation": "Simulation"}
     job_id = _new_job(user["id"], course_id, kind, f"{labels.get(kind, 'Support')} · « {course.get('title', 'Cours')} »", f"/courses/{course_id}?tab=create")
@@ -899,15 +899,14 @@ def _run_create(kind: str, course: Dict[str, Any], user_id: int, job_id: Optiona
                 user_id=user_id,
             )
         else:
-            simulation_html = generate_course_animation_simulation(
-                course_text=text,
-                subject=course.get("subject") or "Général",
-                course_title=course.get("title") or "Cours",
-                language=course.get("language") or "fr",
-                user_id=user_id,
+            simulation_html = build_safe_simulation(
+                course,
+                get_course_mindmap(course["id"]) or course.get("mindmap_code") or "",
+                course.get("summary_markdown") or "",
+                get_latest_quiz(course["id"], user_id=user_id),
             )
-            if not simulation_html or len(simulation_html) < 100:
-                raise RuntimeError("La simulation générée est vide.")
+            if not simulation_html or len(simulation_html) < 200:
+                raise RuntimeError("La simulation générée est incomplète.")
             save_course_animation(course["id"], simulation_html)
         if job_id:
             labels = {"guide": "Guide visuel", "story": "Album illustré", "simulation": "Simulation"}

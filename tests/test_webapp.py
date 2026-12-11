@@ -326,12 +326,12 @@ class WebAppExtendedTests(unittest.TestCase):
     def test_create_simulation_is_persisted_and_notified(self):
         from unittest.mock import patch
 
-        html = "<!DOCTYPE html><html><body>" + ("<p>Simulation</p>" * 20) + "</body></html>"
-        with patch("webapp.main.get_openrouter_api_key", return_value="sk-or-test"), \
-             patch("webapp.main.generate_course_animation_simulation", return_value=html):
-            response = _client(self.student_token).post(f"/courses/{self.course_id}/create/simulation")
+        response = _client(self.student_token).post(f"/courses/{self.course_id}/create/simulation")
         self.assertEqual(response.status_code, 303)
-        self.assertIn("Simulation", get_course_animation(self.course_id) or "")
+        stored = get_course_animation(self.course_id) or ""
+        self.assertIn("<html", stored)
+        self.assertIn('id="sim-data"', stored)
+        self.assertIn("quiz-q", stored)
         jobs = _client(self.student_token).get("/api/notifications").json()["jobs"]
         self.assertTrue(any(j["kind"] == "simulation" and j["status"] == "done" for j in jobs))
 
