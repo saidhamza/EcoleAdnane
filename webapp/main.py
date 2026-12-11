@@ -499,7 +499,7 @@ def admin_student_course_simulation(request: Request, student_id: int, course_id
 
 
 @app.get("/admin/student/{student_id}/courses/{course_id}/pdf")
-def admin_student_course_pdf(request: Request, student_id: int, course_id: int):
+def admin_student_course_pdf(request: Request, student_id: int, course_id: int, download: int = 0):
     user, redirect = _gate(request, admin_required=True)
     if redirect:
         return redirect
@@ -509,7 +509,12 @@ def admin_student_course_pdf(request: Request, student_id: int, course_id: int):
     path = resolve_course_file_path(course.get("file_path"), file_name=course.get("file_name"), file_hash=course.get("file_hash"), user_id=student_id)
     if not path or not Path(path).exists():
         return _render(request, "error.html", user, status_code=404, title="PDF introuvable", detail="Le fichier source n'est plus disponible.")
-    return FileResponse(path, media_type="application/pdf", filename=course.get("file_name") or f"cours_{course_id}.pdf")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=course.get("file_name") or f"cours_{course_id}.pdf",
+        content_disposition_type="attachment" if download else "inline",
+    )
 
 
 def _run_prep(course_id: int, user_id: Optional[int]) -> None:
@@ -627,7 +632,7 @@ async def tutor_message(request: Request, course_id: int):
 
 
 @app.get("/courses/{course_id}/pdf")
-def course_pdf(request: Request, course_id: int):
+def course_pdf(request: Request, course_id: int, download: int = 0):
     user, redirect = _gate(request)
     if redirect:
         return redirect
@@ -637,7 +642,12 @@ def course_pdf(request: Request, course_id: int):
     path = resolve_course_file_path(course.get("file_path"), file_name=course.get("file_name"), file_hash=course.get("file_hash"), user_id=course.get("user_id"))
     if not path or not Path(path).exists():
         return _render(request, "error.html", user, status_code=404, title="PDF introuvable", detail="Le fichier source n'est plus disponible.")
-    return FileResponse(path, media_type="application/pdf", filename=course.get("file_name") or f"cours_{course_id}.pdf")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=course.get("file_name") or f"cours_{course_id}.pdf",
+        content_disposition_type="attachment" if download else "inline",
+    )
 
 
 @app.post("/courses/{course_id}/create/{kind}")

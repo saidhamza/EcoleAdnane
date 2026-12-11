@@ -9,7 +9,7 @@
     <p class="muted">{{ 'Préparation automatique en cours…' if preparing else 'Fiche, carte mentale et quiz prêts.' }}</p>
   </div>
   <div class="course-head-actions">
-    <a class="btn btn-ghost" href="{{ course_base }}/pdf" target="_blank">📄 PDF source</a>
+    <a class="btn btn-ghost" href="{{ course_base }}/pdf" target="_blank">👁️ Cours original</a>
   </div>
 </div>
 
@@ -37,7 +37,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/markmap-autoloader@0.18"></script>
 {% if view_as %}<div class="view-banner small">Consultation en lecture seule de l'élève {{ view_as.name }}.</div>{% endif %}
 {% if preparing %}<script>setTimeout(function(){ location.reload(); }, 7000);</script>{% endif %}
 {% endblock %}

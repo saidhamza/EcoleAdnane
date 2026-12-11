@@ -192,6 +192,28 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertIn("/courses/999", response.headers["location"])
 
+    def test_pdf_is_inline_and_download_is_attachment(self):
+        student, token = self._student("web_pdf@ecole.test")
+        pdf_path = Path(_TMP.name) / "inline_test.pdf"
+        pdf_path.write_bytes(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF")
+        cid = save_course(
+            title="PDF inline",
+            subject="Maths",
+            language="fr",
+            file_path=str(pdf_path),
+            file_hash="webapp_hash_pdf",
+            file_name="inline_test.pdf",
+            raw_text="Contenu PDF",
+            user_id=student["id"],
+        )
+        client = _client(token)
+        inline = client.get(f"/courses/{cid}/pdf")
+        self.assertEqual(inline.status_code, 200)
+        self.assertIn("inline", inline.headers.get("content-disposition", "").lower())
+        download = client.get(f"/courses/{cid}/pdf?download=1")
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download.headers.get("content-disposition", "").lower())
+
     def test_document_pdf_requires_ownership(self):
         student, token = self._student("web_owner@ecole.test")
         other, other_token = self._student("web_other@ecole.test")
@@ -308,7 +330,7 @@ class WebAppExtendedTests(unittest.TestCase):
         response = _client(self.student_token).get(f"/courses/{self.course_id}?tab=document")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Contenu d'histoire.", response.text)
-        self.assertIn("Ouvrir / Télécharger", response.text)
+        self.assertIn("Lire le PDF", response.text)
 
     def test_concept_map_parser(self):
         from webapp.presenters import parse_concept_map
